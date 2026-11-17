@@ -1,0 +1,14 @@
+{
+  "name": "My Everyday Saints",
+  "short_name": "Everyday Saints",
+  "description": "Meet the Saint of the Day, read their story, and pray their prayers and novenas.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6efe2",
+  "theme_color": "#f6efe2",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
