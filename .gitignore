@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Next.js / build outputs
+.next/
+out/
+build/
+coverage/
+public/sw.js
+public/sw.js.map
+public/swe-worker-*.js
+
+# Testing
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Supabase local temp
+supabase/.temp/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+next-env.d.ts
