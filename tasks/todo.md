@@ -152,11 +152,11 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 8: Cozy 480px Reader Shell, 4-Tab Bar (`#fav-badge`) & Local-Time Today Screen (`/`)
 **Description:** Implement the `480px` pocket-book reader shell, responsive 4-tab bottom navigation (`Today | Saints | Prayers | Favourites` with `#fav-badge`, zero clipping at `320px`), and the `/` Today screen with `generateMetadata()`, Sign-In Gate when unauthenticated, time-aware Daily Prayer shortcut, Active Novenas strip, Saint of the Day hero + optional Co-feast banner, Quote card, conditional Quick Actions, and Upcoming Feasts (`daysUntilFeast >= 1`).
 **Acceptance criteria:**
-- [ ] Unauthenticated `/` renders HTTP `200` Sign-In Gate with zero private or catalog story leakage; authenticated `/` renders with `X-Saintly-Auth: authenticated`.
-- [ ] Today uses `saintly_tz` cookie (or valid `?date=`) so Morning/Devotion/Evening shortcut, hero, co-feast banner, and upcoming feasts render cleanly without hydration mismatch or empty-catalog crash.
-- [ ] Bottom tab bar renders all 4 tabs and `#fav-badge` cleanly down to `320px` width.
+- [x] Unauthenticated `/` renders HTTP `200` Sign-In Gate with zero private or catalog story leakage; authenticated `/` renders with `X-Saintly-Auth: authenticated`.
+- [x] Today uses `saintly_tz` cookie (or valid `?date=`) so Morning/Devotion/Evening shortcut, hero, co-feast banner, and upcoming feasts render cleanly without hydration mismatch or empty-catalog crash.
+- [x] Bottom tab bar renders all 4 tabs and `#fav-badge` cleanly down to `320px` width.
 **Verification:**
-- [ ] `npm run lint && npm run typecheck && npm run build`
+- [x] `npm run lint && npm run typecheck && npm run build` (plus `npm test`)
 **Dependencies:** Tasks 5, 6
 **Files likely touched:**
 - `src/app/(reader)/layout.tsx`
