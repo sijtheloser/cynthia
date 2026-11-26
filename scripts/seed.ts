@@ -24,6 +24,106 @@ function loadEnvFile(filePath: string) {
   }
 }
 
+type AdminClient = ReturnType<typeof createAdminSupabaseClient>;
+
+function isLocalSupabaseUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+  } catch {
+    return false;
+  }
+}
+
+async function ensureLocalDemoUser(
+  admin: AdminClient,
+  email: string,
+  displayName: string,
+  role: 'admin' | 'user',
+): Promise<string> {
+  const { data: usersPage, error: listError } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  if (listError) {
+    throw new Error(`Listing users failed while seeding ${email}: ${listError.message}`);
+  }
+
+  let userId = usersPage.users.find((u) => u.email?.toLowerCase() === email)?.id;
+  if (!userId) {
+    const { data: created, error: createError } = await admin.auth.admin.createUser({
+      email,
+      email_confirm: true,
+      user_metadata: { full_name: displayName },
+    });
+    if (createError || !created.user) {
+      throw new Error(`Creating local demo user ${email} failed: ${createError?.message}`);
+    }
+    userId = created.user.id;
+  }
+
+  const { error: profileError } = await admin
+    .from('profiles')
+    .update({ role, display_name: displayName })
+    .eq('id', userId);
+  if (profileError) {
+    throw new Error(`Updating demo profile for ${email} failed: ${profileError.message}`);
+  }
+
+  return userId;
+}
+
+async function seedLocalDummyAccounts(admin: AdminClient): Promise<void> {
+  const adminId = await ensureLocalDemoUser(admin, 'admin@saintly.app', 'Curator Admin (Demo)', 'admin');
+  const readerId = await ensureLocalDemoUser(admin, 'reader@saintly.app', 'Family Reader (Demo)', 'user');
+
+  const { data: saintRows, error: saintLookupError } = await admin
+    .from('saints')
+    .select('id, slug')
+    .in('slug', ['joseph', 'therese', 'francis'])
+    .eq('status', 'published');
+
+  if (saintLookupError) {
+    throw new Error(`Looking up seeded saints for demo accounts failed: ${saintLookupError.message}`);
+  }
+
+  const saintIdBySlug = new Map((saintRows ?? []).map((row) => [row.slug, row.id]));
+  const josephId = saintIdBySlug.get('joseph');
+  const thereseId = saintIdBySlug.get('therese');
+  const francisId = saintIdBySlug.get('francis');
+
+  const favouriteSeeds: Array<{ user_id: string; saint_id: string }> = [];
+  if (josephId) favouriteSeeds.push({ user_id: adminId, saint_id: josephId });
+  if (thereseId) favouriteSeeds.push({ user_id: adminId, saint_id: thereseId });
+  if (francisId) favouriteSeeds.push({ user_id: readerId, saint_id: francisId });
+
+  if (favouriteSeeds.length > 0) {
+    const { error: favError } = await admin
+      .from('user_favourites')
+      .upsert(favouriteSeeds, { onConflict: 'user_id,saint_id', ignoreDuplicates: true });
+    if (favError) {
+      throw new Error(`Seeding demo favourites failed: ${favError.message}`);
+    }
+  }
+
+  if (josephId) {
+    const { error: novenaError } = await admin
+      .from('user_novena_progress')
+      .upsert(
+        {
+          user_id: adminId,
+          saint_id: josephId,
+          completed_days: [true, true, false, false, false, false, false, false, false],
+          intention: "For our family's peace and good health",
+        },
+        { onConflict: 'user_id,saint_id', ignoreDuplicates: true },
+      );
+    if (novenaError) {
+      throw new Error(`Seeding demo novena progress failed: ${novenaError.message}`);
+    }
+  }
+
+  console.log('Local dummy accounts ready: admin@saintly.app (admin), reader@saintly.app (user)');
+}
+
 async function main() {
   const root = process.cwd();
   loadEnvFile(path.join(root, '.env.local'));
@@ -185,6 +285,10 @@ async function main() {
   console.log(
     `Seeded ${SEED_SAINTS.length} saints, ${SEED_DAILY_PRAYERS.length} daily prayers, and promoted ${promotedCount} verified admin user(s).`,
   );
+
+  if (isLocalSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL)) {
+    await seedLocalDummyAccounts(admin);
+  }
 }
 
 main().catch((err) => {
