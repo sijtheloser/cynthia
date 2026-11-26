@@ -149,6 +149,11 @@ body {
   }
 }
 
+.app-shell .app-shell {
+  box-shadow: none;
+  min-height: auto;
+}
+
 .font-serif-display {
   font-family: var(--serif);
 }

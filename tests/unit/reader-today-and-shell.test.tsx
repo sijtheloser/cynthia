@@ -1,0 +1,262 @@
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ReaderPrefsSync } from '@/components/reader/ReaderPrefsSync';
+import { SaintPortrait, getSaintPortraitUrl } from '@/components/reader/SaintPortrait';
+import { TabBar, shouldShowReaderTabBar } from '@/components/reader/TabBar';
+import { getReaderStepStorageKey } from '@/lib/offline/purge';
+import {
+  deriveActiveNovenas,
+  formatCountdownLabel,
+  formatLocalHeaderDate,
+  getGreetingForHour,
+  pickDailyPrayerShortcut,
+  pickUpcomingFeasts,
+  type ActiveNovenaInputRow,
+  type DailyPrayerShortcutItem,
+} from '@/lib/saints/queries';
+
+const mockUsePathname = vi.fn<() => string>();
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => mockUsePathname(),
+}));
+
+describe('shouldShowReaderTabBar', () => {
+  it('shows the tab bar only on primary reader and saint story/prayer tabs', () => {
+    expect(shouldShowReaderTabBar('/')).toBe(true);
+    expect(shouldShowReaderTabBar('/saints')).toBe(true);
+    expect(shouldShowReaderTabBar('/saints/francis')).toBe(true);
+    expect(shouldShowReaderTabBar('/saints/francis/prayers')).toBe(true);
+    expect(shouldShowReaderTabBar('/prayers')).toBe(true);
+    expect(shouldShowReaderTabBar('/favourites')).toBe(true);
+
+    expect(shouldShowReaderTabBar('/account')).toBe(false);
+    expect(shouldShowReaderTabBar('/prayers/angelus')).toBe(false);
+    expect(shouldShowReaderTabBar('/saints/francis/novena')).toBe(false);
+    expect(shouldShowReaderTabBar('/saints/francis/prayers/canticle')).toBe(false);
+    expect(shouldShowReaderTabBar(null)).toBe(false);
+  });
+});
+
+describe('TabBar', () => {
+  beforeEach(() => {
+    mockUsePathname.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders all 4 tabs, marks the active tab with aria-current, and toggles #fav-badge visibility', () => {
+    mockUsePathname.mockReturnValue('/');
+    const { rerender, container } = render(<TabBar favouriteCount={0} />);
+
+    const todayLink = screen.getByRole('link', { name: 'Today' });
+    const saintsLink = screen.getByRole('link', { name: 'Saints' });
+    const prayersLink = screen.getByRole('link', { name: 'Prayers' });
+    const favouritesLink = screen.getByRole('link', { name: /Favourites/i });
+
+    expect(todayLink).toHaveAttribute('href', '/');
+    expect(saintsLink).toHaveAttribute('href', '/saints');
+    expect(prayersLink).toHaveAttribute('href', '/prayers');
+    expect(favouritesLink).toHaveAttribute('href', '/favourites');
+
+    expect(todayLink).toHaveAttribute('aria-current', 'page');
+    expect(saintsLink).not.toHaveAttribute('aria-current');
+
+    const badgeWhenEmpty = container.querySelector('#fav-badge');
+    expect(badgeWhenEmpty).toBeInTheDocument();
+    expect(badgeWhenEmpty).toHaveAttribute('hidden');
+    expect(badgeWhenEmpty).not.toBeVisible();
+
+    mockUsePathname.mockReturnValue('/saints/francis/prayers');
+    rerender(<TabBar favouriteCount={3} />);
+
+    expect(screen.getByRole('link', { name: 'Saints' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Today' })).not.toHaveAttribute('aria-current');
+
+    const badgeWithCount = container.querySelector('#fav-badge');
+    expect(badgeWithCount).not.toHaveAttribute('hidden');
+    expect(badgeWithCount).toBeVisible();
+    expect(badgeWithCount).toHaveTextContent('3');
+  });
+
+  it('renders nothing on hidden detail routes', () => {
+    mockUsePathname.mockReturnValue('/saints/francis/novena');
+    const { container } = render(<TabBar favouriteCount={2} />);
+    expect(container.firstChild).toBeNull();
+  });
+});
+
+describe('SaintPortrait', () => {
+  const originalSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co/';
+  });
+
+  afterEach(() => {
+    cleanup();
+    process.env.NEXT_PUBLIC_SUPABASE_URL = originalSupabaseUrl;
+  });
+
+  it('builds Supabase public storage URLs safely', () => {
+    expect(getSaintPortraitUrl('abc-123.jpg')).toBe(
+      'https://example.supabase.co/storage/v1/object/public/saint-portraits/abc-123.jpg',
+    );
+    expect(getSaintPortraitUrl('/abc-123.jpg')).toBe(
+      'https://example.supabase.co/storage/v1/object/public/saint-portraits/abc-123.jpg',
+    );
+    expect(getSaintPortraitUrl(null)).toBeNull();
+  });
+
+  it('renders stripped honorific monogram, focal objectPosition, and falls back cleanly on image error', () => {
+    const { container } = render(
+      <SaintPortrait
+        name="Saint Thérèse of Lisieux"
+        portraitPath="therese.jpg"
+        portraitAlt="Portrait of Saint Thérèse"
+        portraitPosX={42}
+        portraitPosY={18}
+        priority
+      />,
+    );
+
+    expect(container.textContent).toContain('T');
+
+    const img = screen.getByAltText('Portrait of Saint Thérèse');
+    expect(img).toHaveAttribute(
+      'src',
+      'https://example.supabase.co/storage/v1/object/public/saint-portraits/therese.jpg',
+    );
+    expect(img).toHaveAttribute('loading', 'eager');
+    expect(img).toHaveStyle({ objectPosition: '42% 18%' });
+
+    fireEvent.error(img);
+    expect(screen.queryByAltText('Portrait of Saint Thérèse')).not.toBeInTheDocument();
+    expect(container.textContent).toContain('T');
+  });
+});
+
+describe('ReaderPrefsSync', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    document.documentElement.removeAttribute('data-theme');
+    document.documentElement.style.removeProperty('--reader-scale');
+  });
+
+  it('syncs --reader-scale, data-theme, theme-color meta, and user-scoped localStorage', () => {
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', {
+      length: 0,
+      key: () => null,
+      removeItem: vi.fn(),
+      setItem,
+      getItem: () => null,
+    });
+
+    render(<ReaderPrefsSync userId="user-42" readerStep={3} themePref="dark" />);
+
+    expect(document.documentElement.style.getPropertyValue('--reader-scale')).toBe('1.3');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(setItem).toHaveBeenCalledWith(getReaderStepStorageKey('user-42'), '3');
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])');
+    expect(meta?.content).toBe('#081830');
+  });
+});
+
+describe('Today query helpers', () => {
+  it('pickDailyPrayerShortcut matches active bucket by sort_order/slug and falls back to common or null', () => {
+    const prayers: DailyPrayerShortcutItem[] = [
+      { id: '1', slug: 'night-prayer', title: 'Night Prayer', category: 'evening', kind: 'Liturgical', note: null, sort_order: 2, status: 'published' },
+      { id: '2', slug: 'evening-offering', title: 'Evening Offering', category: 'evening', kind: 'Traditional', note: null, sort_order: 1, status: 'published' },
+      { id: '3', slug: 'draft-morning', title: 'Draft Morning', category: 'morning', kind: 'Traditional', note: null, sort_order: 0, status: 'draft' },
+      { id: '4', slug: 'our-father', title: 'Our Father', category: 'common', kind: 'Common', note: null, sort_order: 1, status: 'published' },
+    ];
+
+    expect(pickDailyPrayerShortcut(prayers, 'evening')?.slug).toBe('evening-offering');
+    expect(pickDailyPrayerShortcut(prayers, 'morning')?.slug).toBe('our-father');
+    expect(pickDailyPrayerShortcut(prayers, 'devotion')?.slug).toBe('our-father');
+    expect(pickDailyPrayerShortcut([], 'morning')).toBeNull();
+  });
+
+  it('deriveActiveNovenas keeps 1..8 completed days or non-empty intention < 9, and excludes 0/blank and 9/9', () => {
+    const rows: ActiveNovenaInputRow[] = [
+      {
+        saint_id: 's1',
+        saintSlug: 'joseph',
+        saintName: 'Saint Joseph',
+        novenaTitle: 'Novena to Saint Joseph',
+        completed_days: [true, true, false, false, false, false, false, false, false],
+        intention: '  For my family  ',
+      },
+      {
+        saint_id: 's2',
+        saintSlug: 'anthony',
+        saintName: 'Saint Anthony',
+        novenaTitle: 'Novena to Saint Anthony',
+        completed_days: [false, false, false, false, false, false, false, false, false],
+        intention: 'Finding peace',
+      },
+      {
+        saint_id: 's3',
+        saintSlug: 'therese',
+        saintName: 'Saint Thérèse',
+        novenaTitle: 'Rose Novena',
+        completed_days: [false, false, false, false, false, false, false, false, false],
+        intention: '   ',
+      },
+      {
+        saint_id: 's4',
+        saintSlug: 'francis',
+        saintName: 'Saint Francis',
+        novenaTitle: 'Novena to Saint Francis',
+        completed_days: [true, true, true, true, true, true, true, true, true],
+        intention: 'Gratitude',
+      },
+    ];
+
+    const derived = deriveActiveNovenas(rows);
+    expect(derived).toHaveLength(2);
+    expect(derived[0]).toMatchObject({
+      saintId: 's1',
+      completedCount: 2,
+      nextDay: 3,
+      intention: 'For my family',
+    });
+    expect(derived[1]).toMatchObject({
+      saintId: 's2',
+      completedCount: 0,
+      nextDay: 1,
+      intention: 'Finding peace',
+    });
+  });
+
+  it('pickUpcomingFeasts excludes Today hero and selects strictly future feasts sorted by daysUntil', () => {
+    const saints = [
+      { id: 'hero', slug: 'joseph', feast_month: 3, feast_day: 19 },
+      { id: 'same-day-co', slug: 'joseph-co', feast_month: 3, feast_day: 19 },
+      { id: 'tomorrow', slug: 'cuthbert', feast_month: 3, feast_day: 20 },
+      { id: 'later', slug: 'francis', feast_month: 10, feast_day: 4 },
+      { id: 'next-year', slug: 'patrick', feast_month: 3, feast_day: 17 },
+    ];
+
+    const upcoming = pickUpcomingFeasts(saints, 'hero', { year: 2026, month: 3, day: 19 }, 5);
+    expect(upcoming.map((item) => [item.saint.id, item.daysUntil])).toEqual([
+      ['tomorrow', 1],
+      ['later', 199],
+      ['next-year', 363],
+    ]);
+    expect(formatCountdownLabel(1)).toBe('Feast day tomorrow');
+    expect(formatCountdownLabel(14)).toBe('Feast in 14 days');
+    expect(formatLocalHeaderDate({ year: 2026, month: 3, day: 19 })).toEqual({
+      weekday: 'Thursday',
+      dateLabel: '19 March',
+    });
+    expect(getGreetingForHour(9)).toBe('Good morning');
+    expect(getGreetingForHour(14)).toBe('Good afternoon');
+    expect(getGreetingForHour(20)).toBe('Good evening');
+  });
+});
