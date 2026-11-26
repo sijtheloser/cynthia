@@ -115,12 +115,41 @@ export async function toggleFavouriteAction(
 
 ---
 
-## 4. Version Control & Review-Gate Commit Protocol
+## 4. Multi-Agent Orchestration & Task Assignment
+
+When executing work tracked in `tasks/plan.md` and `tasks/todo.md`, the primary agent acts as the **Orchestrator** — evaluating dependencies and file scopes, dispatching subagents, integrating outputs, running full verification, and managing user review gates.
+
+### Assignment & Concurrency Rules
+1. **Default — 1 Agent per Task:** Assign **1 dedicated agent per task** by default, providing a self-contained brief with acceptance criteria, relevant `docs/spec/saintly-v1.md` references, and explicit file ownership.
+2. **Intra-Task Parallelism (Multiple Agents Within 1 Task):**
+   - **Independent sub-tasks -> Multiple agents:** When a single task decomposes into independent sub-tasks that touch strictly disjoint files and do not depend on each other's outputs, the orchestrator may assign **multiple agents in parallel within that single task** (1 agent per independent sub-task) and integrate their results.
+   - **Sequential sub-tasks exception -> Single agent only:** If a task's sub-tasks have sequential dependencies — where the first sub-task must finish before the next sub-task can proceed (for example, Task 1 requires scaffolding config, schemas, or shared types before later sub-tasks in Task 1 consume them, or sub-tasks touch the same file) — **assign only 1 agent** to complete all sub-tasks of that task in order.
+3. **Inter-Task Scheduling (Across Tasks):**
+   - **Dependent tasks -> Block until prerequisite completes:** Check `Dependencies` in `tasks/todo.md`, the Dependency Graph in `tasks/plan.md`, and `Files likely touched` before dispatching. If **Task 2 depends on Task 1** (or touches overlapping files), **Task 2 must NOT be started or assigned** because Task 1 is not yet complete. Wait until Task 1 is finished and verified before assigning Task 2.
+   - **Independent tasks -> Assign agents concurrently:** Otherwise, if **Task 1 and Task 2 can be done at the same time** (all upstream prerequisites for both are satisfied, neither depends on the other, and their file sets are disjoint), **assign a dedicated agent to Task 1 and another dedicated agent to Task 2 concurrently**.
+
+```text
+Within 1 Task:
+  Sub-task 1a ──► Sub-task 1b (sequential)  =>  1 Agent only (runs 1a then 1b)
+  Sub-task 1a ║ Sub-task 1b   (independent) =>  Multiple Agents in parallel
+
+Across Tasks:
+  Task 1 ──► Task 2 (Task 2 depends on Task 1) =>  Run Task 1 only; hold Task 2 until Task 1 completes
+  Task 1  ║  Task 2 (independent & disjoint)   =>  Assign 1 Agent to Task 1 + 1 Agent to Task 2 concurrently
+```
+
+### File Ownership & Central Integration
+- **Disjoint write scopes:** Never assign two concurrent agents to modify the same file. Reserve shared tracking and root config files (`tasks/plan.md`, `tasks/todo.md`, `package.json`, `tsconfig.json`) for central updates by the orchestrator after worker agents finish.
+- **Orchestrator verification gate:** Subagents run targeted checks on their slice and report back; the orchestrator runs the full verification suite (Section 2), updates `tasks/plan.md` and `tasks/todo.md`, and presents the completed work for user review per Section 5.
+
+---
+
+## 5. Version Control & Review-Gate Commit Protocol
 
 **Mandatory rule:** Every reviewed and user-approved update MUST be committed to Git immediately upon approval, before starting the next task or milestone. Never accumulate multiple unreviewed milestones uncommitted, and never commit unapproved work without user confirmation.
 
 Follow this 4-step lifecycle for every task/milestone:
-1. **Implement & Verify:** Complete the scoped task/milestone -> run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` -> update `tasks/plan.md` and `tasks/todo.md`.
+1. **Implement & Verify:** Complete the scoped task (or concurrent batch of independent tasks within the active milestone) -> run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` -> update `tasks/plan.md` and `tasks/todo.md`.
 2. **Present for Review:** Share a concise summary (`Changes Made`, `Verification Results`, `Intentionally Untouched`) and pause for explicit user approval.
 3. **Pre-Commit Hygiene & Atomic Commit (Upon Approval):**
    - Inspect `git status --short` and `git diff` to confirm zero `.env*` secrets, `SUPABASE_SERVICE_ROLE_KEY`, personal email addresses, or `.next/` / build artifacts are staged.
@@ -130,10 +159,11 @@ Follow this 4-step lifecycle for every task/milestone:
 
 ---
 
-## 5. Boundaries
+## 6. Boundaries
 
 ### Always Do
 - Validate every Server Action and API payload with `zod` and verify `supabase.auth.getUser()` on the server.
+- Enforce task/sub-task dependency order and disjoint file ownership whenever orchestrating subagents.
 - Keep `tasks/plan.md` and `tasks/todo.md` accurate as tasks and checkpoints complete.
 - Purge dynamic `CacheStorage`, `IndexedDB`, and user-scoped `localStorage` on Sign Out or user-ID change.
 - Strip EXIF/GPS metadata and normalize uploaded portraits via `sharp` into immutable `<uuid>.jpg` files.
