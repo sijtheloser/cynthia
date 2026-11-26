@@ -6,10 +6,10 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
-export interface NovenaDayEntry {
+export type NovenaDayEntry = {
   theme: string;
   text: string;
-}
+};
 
 export type Database = {
   public: {
@@ -370,10 +370,10 @@ export type Database = {
         ];
       };
     };
-    Views: Record<string, never>;
+    Views: { [_ in never]: never };
     Functions: {
       is_admin: {
-        Args: Record<string, never>;
+        Args: { [_ in never]: never };
         Returns: boolean;
       };
       admin_save_saint: {
@@ -417,7 +417,7 @@ export type Database = {
         }[];
       };
     };
-    Enums: Record<string, never>;
-    CompositeTypes: Record<string, never>;
+    Enums: { [_ in never]: never };
+    CompositeTypes: { [_ in never]: never };
   };
 };
