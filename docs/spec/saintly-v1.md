@@ -222,13 +222,17 @@ $$;
 create or replace function public.guard_profile_update()
 returns trigger
 language plpgsql
-security definer
+security invoker
 set search_path = public
 as $$
 declare
   v_trusted boolean :=
-    current_user in ('postgres', 'supabase_admin', 'supabase_auth_admin')
-    or coalesce(current_setting('request.jwt.claim.role', true), '') = 'service_role';
+    current_user in ('postgres', 'supabase_admin', 'supabase_auth_admin', 'service_role')
+    or coalesce(
+      nullif(current_setting('request.jwt.claim.role', true), ''),
+      (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role'),
+      ''
+    ) = 'service_role';
 begin
   new.id := old.id;
   new.created_at := old.created_at;
