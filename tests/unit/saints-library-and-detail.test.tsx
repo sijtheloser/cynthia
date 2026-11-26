@@ -1,0 +1,379 @@
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SaintDetailView } from '@/components/reader/SaintDetailView';
+import { SaintsLibraryClient } from '@/components/reader/SaintsLibraryClient';
+import {
+  buildSaintOgMetadata,
+  derivePatronageTags,
+  filterSaintsCatalog,
+  type PublicSaintOgPreview,
+  type SaintDetailData,
+  type SaintLibraryItem,
+} from '@/lib/saints/queries';
+
+const mockRouterRefresh = vi.fn();
+const mockToggleSaintFavouriteAction = vi.fn();
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    refresh: mockRouterRefresh,
+  }),
+}));
+
+vi.mock('@/app/(reader)/saints/actions', () => ({
+  toggleSaintFavouriteAction: (...args: unknown[]) => mockToggleSaintFavouriteAction(...args),
+}));
+
+const CATALOG_FIXTURE: SaintLibraryItem[] = [
+  {
+    id: '11111111-1111-4111-8111-111111111111',
+    slug: 'joseph',
+    name: 'Saint Joseph',
+    subtitle: 'Foster-father of Jesus and Spouse of Mary',
+    feast_month: 3,
+    feast_day: 19,
+    rank: 'Solemnity',
+    patron_of: ['Universal Church', 'Fathers', 'Workers'],
+    teaser: 'Guardian of the Holy Family.',
+    background: 'Joseph was a carpenter of Nazareth.',
+    portrait_path: null,
+    portrait_alt: 'Portrait of Saint Joseph',
+    portrait_pos_x: 50,
+    portrait_pos_y: 20,
+    tint_primary: '#0a2a59',
+    tint_secondary: '#1c4478',
+  },
+  {
+    id: '22222222-2222-4222-8222-222222222222',
+    slug: 'anthony',
+    name: 'Saint Anthony of Padua',
+    subtitle: 'Franciscan friar and Doctor of the Church',
+    feast_month: 6,
+    feast_day: 13,
+    rank: 'Memorial',
+    patron_of: ['Lost articles', 'Travellers', 'The poor'],
+    teaser: 'Preacher of the Gospel.',
+    background: 'Anthony was born in Lisbon.',
+    portrait_path: null,
+    portrait_alt: 'Portrait of Saint Anthony',
+    portrait_pos_x: 50,
+    portrait_pos_y: 20,
+    tint_primary: '#0a2a59',
+    tint_secondary: '#1c4478',
+  },
+  {
+    id: '33333333-3333-4333-8333-333333333333',
+    slug: 'therese',
+    name: 'Saint Thérèse of Lisieux',
+    subtitle: 'The Little Flower of Jesus',
+    feast_month: 10,
+    feast_day: 1,
+    rank: 'Memorial',
+    patron_of: ['Missions', 'Florists'],
+    teaser: 'Teacher of the Little Way.',
+    background: 'Thérèse entered Carmel at fifteen.',
+    portrait_path: null,
+    portrait_alt: 'Portrait of Saint Thérèse',
+    portrait_pos_x: 50,
+    portrait_pos_y: 20,
+    tint_primary: '#0a2a59',
+    tint_secondary: '#1c4478',
+  },
+  {
+    id: '44444444-4444-4444-8444-444444444444',
+    slug: 'patrick',
+    name: 'Saint Patrick',
+    subtitle: 'Apostle of Ireland',
+    feast_month: 3,
+    feast_day: 17,
+    rank: 'Memorial',
+    patron_of: ['Ireland', 'Workers'],
+    teaser: 'Missionary bishop.',
+    background: 'Patrick brought the Gospel to Ireland.',
+    portrait_path: null,
+    portrait_alt: 'Portrait of Saint Patrick',
+    portrait_pos_x: 50,
+    portrait_pos_y: 20,
+    tint_primary: '#0a2a59',
+    tint_secondary: '#1c4478',
+  },
+];
+
+function createSaintDetailFixture(overrides: Partial<SaintDetailData> = {}): SaintDetailData {
+  return {
+    saint: {
+      ...CATALOG_FIXTURE[0],
+      lived: '1st century',
+      honours: 'Patron of the Universal Church',
+      life: [
+        'He guarded Jesus and Mary with quiet fidelity.',
+        'He taught Jesus the craft of carpentry in Nazareth.',
+      ],
+      message_quote: 'Be still and trust God in hidden labour.',
+      message_source: 'Christian tradition',
+      message_text: 'Fidelity in ordinary duties becomes prayer.',
+      portrait_credit: 'Public domain studio archive',
+      source_url: 'https://www.vatican.va/example',
+    },
+    prayers: [
+      {
+        id: 'p1',
+        slug: 'prayer-to-st-joseph',
+        title: 'Prayer to Saint Joseph',
+        kind: 'Traditional',
+        note: 'Prayed for families and workers',
+        sort_order: 1,
+      },
+    ],
+    novena: {
+      id: 'n1',
+      title: 'Novena to Saint Joseph',
+      when_prayed: 'Traditionally before March 19',
+    },
+    isFavourite: false,
+    completedDays: [true, true, false, false, false, false, false, false, false],
+    commonPrayers: [
+      {
+        id: 'c1',
+        slug: 'our-father',
+        title: 'Our Father',
+        kind: 'Common',
+        note: 'The Lord’s Prayer',
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe('Saints catalog helpers & OG metadata', () => {
+  const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_APP_URL = 'https://saintly.example';
+  });
+
+  afterEach(() => {
+    process.env.NEXT_PUBLIC_APP_URL = originalAppUrl;
+  });
+
+  it('derives sorted unique patronage tags and filters by query, diacritics, feast date, month, and patronage', () => {
+    const tags = derivePatronageTags(CATALOG_FIXTURE);
+    expect(tags).toEqual([
+      'Fathers',
+      'Florists',
+      'Ireland',
+      'Lost articles',
+      'Missions',
+      'The poor',
+      'Travellers',
+      'Universal Church',
+      'Workers',
+    ]);
+
+    expect(filterSaintsCatalog(CATALOG_FIXTURE, { query: 'lost' }).map((s) => s.slug)).toEqual([
+      'anthony',
+    ]);
+    expect(filterSaintsCatalog(CATALOG_FIXTURE, { query: '19 March' }).map((s) => s.slug)).toEqual([
+      'joseph',
+    ]);
+    expect(filterSaintsCatalog(CATALOG_FIXTURE, { query: 'Mar 19' }).map((s) => s.slug)).toEqual([
+      'joseph',
+    ]);
+    expect(filterSaintsCatalog(CATALOG_FIXTURE, { query: 'therese' }).map((s) => s.slug)).toEqual([
+      'therese',
+    ]);
+    expect(
+      filterSaintsCatalog(CATALOG_FIXTURE, { month: 3, patronage: 'Workers' }).map((s) => s.slug),
+    ).toEqual(['joseph', 'patrick']);
+    expect(
+      filterSaintsCatalog(CATALOG_FIXTURE, { month: 3, patronage: 'Fathers' }).map((s) => s.slug),
+    ).toEqual(['joseph']);
+  });
+
+  it('builds OG metadata with fallback description chain and non-leaking null handling', () => {
+    const basePreview: PublicSaintOgPreview = {
+      slug: 'joseph',
+      name: 'Saint Joseph',
+      subtitle: 'Foster-father of Jesus',
+      feast_month: 3,
+      feast_day: 19,
+      teaser: 'Silent guardian of the Holy Family.',
+      fallback_excerpt: 'Joseph was a carpenter of Nazareth.',
+      message_quote: 'Trust God in silence.',
+      message_source: 'Tradition',
+      portrait_path: null,
+      tint_primary: '#0a2a59',
+      tint_secondary: '#1c4478',
+    };
+
+    const quoteMeta = buildSaintOgMetadata(basePreview, 'joseph');
+    expect(quoteMeta.title).toBe('Saint Joseph');
+    expect(quoteMeta.description).toBe('“Trust God in silence.” — Saint Joseph');
+    expect(quoteMeta.openGraph).toMatchObject({
+      title: 'Saint Joseph · SAINTLY',
+      type: 'article',
+      url: 'https://saintly.example/saints/joseph',
+      images: [
+        {
+          url: 'https://saintly.example/api/og/saint/joseph',
+          width: 1200,
+          height: 630,
+          alt: 'Saint Joseph',
+        },
+      ],
+    });
+    expect(quoteMeta.twitter).toMatchObject({
+      card: 'summary_large_image',
+      images: ['https://saintly.example/api/og/saint/joseph'],
+    });
+
+    const teaserMeta = buildSaintOgMetadata({ ...basePreview, message_quote: null }, 'joseph');
+    expect(teaserMeta.description).toBe('Silent guardian of the Holy Family.');
+
+    const excerptMeta = buildSaintOgMetadata(
+      { ...basePreview, message_quote: null, teaser: null },
+      'joseph',
+    );
+    expect(excerptMeta.description).toBe('Joseph was a carpenter of Nazareth.');
+
+    const hiddenMeta = buildSaintOgMetadata(null, 'secret-draft');
+    expect(hiddenMeta.robots).toEqual({ index: false });
+    expect(String(hiddenMeta.title)).not.toContain('secret-draft');
+    expect(String(hiddenMeta.description)).not.toContain('secret-draft');
+  });
+});
+
+describe('SaintsLibraryClient', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('filters by search, month pill, and patronage chip and resets cleanly via Clear filters', () => {
+    render(
+      <SaintsLibraryClient
+        saints={CATALOG_FIXTURE}
+        favouriteSaintIds={[CATALOG_FIXTURE[0].id]}
+        activeDate={{ year: 2026, month: 3, day: 19 }}
+      />,
+    );
+
+    expect(screen.getByText('Today')).toBeInTheDocument();
+    expect(screen.getByLabelText('In your favourites')).toBeInTheDocument();
+
+    const searchInput = screen.getByLabelText('Search saints by name, feast day, or patronage');
+    fireEvent.change(searchInput, { target: { value: 'therese' } });
+
+    expect(screen.getByText('Saint Thérèse of Lisieux')).toBeInTheDocument();
+    expect(screen.queryByText('Saint Joseph')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByText('Saint Joseph')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mar' }));
+    expect(screen.getByText('Saint Joseph')).toBeInTheDocument();
+    expect(screen.getByText('Saint Patrick')).toBeInTheDocument();
+    expect(screen.queryByText('Saint Anthony of Padua')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Missions' }));
+    expect(screen.getByText('Nothing matched those filters')).toBeInTheDocument();
+
+    const clearFiltersButton = screen.getByRole('button', { name: 'Clear filters' });
+    fireEvent.click(clearFiltersButton);
+    expect(screen.getByText('Saint Anthony of Padua')).toBeInTheDocument();
+  });
+});
+
+describe('SaintDetailView', () => {
+  beforeEach(() => {
+    mockRouterRefresh.mockReset();
+    mockToggleSaintFavouriteAction.mockReset();
+    mockToggleSaintFavouriteAction.mockResolvedValue({ ok: true, saved: true });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('hides Prayers & Novenas tab and after-read pray CTA when saint has 0 prayers and no novena', () => {
+    const detail = createSaintDetailFixture({
+      prayers: [],
+      novena: null,
+      saint: {
+        ...createSaintDetailFixture().saint,
+        lived: null,
+        honours: 'Universal Patron',
+        patron_of: [],
+      },
+    });
+
+    const { container } = render(<SaintDetailView detail={detail} activeTab="story" />);
+
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Prayers and novenas/i })).not.toBeInTheDocument();
+
+    expect(screen.getByText('Feast day')).toBeInTheDocument();
+    expect(screen.getByText('Honours')).toBeInTheDocument();
+    expect(screen.getByText('Universal Patron')).toBeInTheDocument();
+    expect(screen.queryByText('Lived')).not.toBeInTheDocument();
+    expect(screen.queryByText('Patron of')).not.toBeInTheDocument();
+
+    const proseBlocks = container.querySelectorAll('.prose');
+    expect(proseBlocks.length).toBeGreaterThan(0);
+    expect(proseBlocks[0].textContent).toContain('Joseph was a carpenter of Nazareth.');
+  });
+
+  it('hides empty honours while showing prayers/novena subsections independently on activeTab="prayers"', () => {
+    const prayersOnly = createSaintDetailFixture({
+      novena: null,
+      saint: {
+        ...createSaintDetailFixture().saint,
+        honours: null,
+      },
+    });
+
+    const { rerender } = render(<SaintDetailView detail={prayersOnly} activeTab="prayers" />);
+
+    expect(screen.queryByText('Honours')).not.toBeInTheDocument();
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Prayers' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Novena' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Prayer to Saint Joseph/i })).toHaveAttribute(
+      'href',
+      '/saints/joseph/prayers/prayer-to-st-joseph',
+    );
+    expect(screen.getByRole('link', { name: /Our Father/i })).toHaveAttribute(
+      'href',
+      '/prayers/our-father',
+    );
+
+    const novenaOnly = createSaintDetailFixture({
+      prayers: [],
+    });
+    rerender(<SaintDetailView detail={novenaOnly} activeTab="prayers" />);
+
+    expect(screen.queryByRole('heading', { name: 'Prayers' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Novena' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '2 of 9 days prayed' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Novena to Saint Joseph/i })).toHaveAttribute(
+      'href',
+      '/saints/joseph/novena',
+    );
+  });
+
+  it('toggles favourite via Server Action and refreshes router', async () => {
+    const detail = createSaintDetailFixture();
+    render(<SaintDetailView detail={detail} activeTab="story" />);
+
+    const heartBtn = screen.getByRole('button', { name: 'Save Saint Joseph to favourites' });
+    fireEvent.click(heartBtn);
+
+    await waitFor(() => {
+      expect(mockToggleSaintFavouriteAction).toHaveBeenCalledWith({
+        saintId: detail.saint.id,
+        saintSlug: 'joseph',
+      });
+    });
+    expect(mockRouterRefresh).toHaveBeenCalledTimes(1);
+  });
+});

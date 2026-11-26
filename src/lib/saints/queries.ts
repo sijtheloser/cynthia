@@ -1,4 +1,6 @@
+import type { Metadata } from 'next';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { matchesFeastQuery } from '@/lib/saints/format';
 import {
   daysUntilFeast,
   getDailyPrayerBucket,
@@ -334,5 +336,333 @@ export async function loadTodayScreenData(
     favouriteSaintIds,
     headerDate: formatLocalHeaderDate(activeDate),
     greeting: getGreetingForHour(hour),
+  };
+}
+
+export interface SaintLibraryItem extends RotatableSaint {
+  name: string;
+  subtitle: string | null;
+  rank: string | null;
+  patron_of: string[];
+  teaser: string | null;
+  background: string;
+  portrait_path: string | null;
+  portrait_alt: string;
+  portrait_pos_x: number;
+  portrait_pos_y: number;
+  tint_primary: string;
+  tint_secondary: string;
+}
+
+export interface SaintsLibraryFilterOptions {
+  query?: string;
+  month?: number | null;
+  patronage?: string | null;
+}
+
+export interface SaintsLibraryData {
+  saints: SaintLibraryItem[];
+  favouriteSaintIds: string[];
+}
+
+export type PublicSaintOgPreview =
+  Database['public']['Functions']['get_saint_og_preview']['Returns'][number];
+
+export interface SaintPrayerSummary {
+  id: string;
+  slug: string;
+  title: string;
+  kind: string;
+  note: string | null;
+  sort_order: number;
+}
+
+export interface SaintNovenaSummary {
+  id: string;
+  title: string;
+  when_prayed: string | null;
+}
+
+export interface CommonDailyPrayerSummary {
+  id: string;
+  slug: string;
+  title: string;
+  kind: string;
+  note: string | null;
+}
+
+export interface SaintDetailRecord extends SaintLibraryItem {
+  lived: string | null;
+  honours: string | null;
+  life: string[];
+  message_quote: string | null;
+  message_source: string | null;
+  message_text: string | null;
+  portrait_credit: string | null;
+  source_url: string | null;
+}
+
+export interface SaintDetailData {
+  saint: SaintDetailRecord;
+  prayers: SaintPrayerSummary[];
+  novena: SaintNovenaSummary | null;
+  isFavourite: boolean;
+  completedDays: boolean[];
+  commonPrayers: CommonDailyPrayerSummary[];
+}
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+/**
+ * Collects unique non-empty trimmed patronage tags across published saints, sorted alphabetically.
+ */
+export function derivePatronageTags(
+  saints: readonly Pick<SaintLibraryItem, 'patron_of'>[],
+): string[] {
+  const tags = new Set<string>();
+  for (const saint of saints) {
+    for (const rawTag of saint.patron_of) {
+      const trimmed = rawTag.trim();
+      if (trimmed) {
+        tags.add(trimmed);
+      }
+    }
+  }
+  return Array.from(tags).sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Filters the Saints Library catalog by feast month, patronage chip, and
+ * diacritic-insensitive search across name, subtitle, patronage, and feast dates.
+ */
+export function filterSaintsCatalog<
+  T extends Pick<SaintLibraryItem, 'name' | 'subtitle' | 'patron_of' | 'feast_month' | 'feast_day'>,
+>(saints: readonly T[], options: SaintsLibraryFilterOptions): T[] {
+  const monthFilter = options.month && options.month >= 1 && options.month <= 12 ? options.month : null;
+  const patronageFilter = options.patronage?.trim().toLowerCase() || null;
+  const cleanQuery = options.query?.trim() || '';
+  const normalizedQuery = cleanQuery ? normalizeSearchText(cleanQuery) : '';
+
+  return saints.filter((saint) => {
+    if (monthFilter !== null && saint.feast_month !== monthFilter) {
+      return false;
+    }
+
+    if (
+      patronageFilter !== null &&
+      !saint.patron_of.some((tag) => tag.trim().toLowerCase() === patronageFilter)
+    ) {
+      return false;
+    }
+
+    if (!normalizedQuery) {
+      return true;
+    }
+
+    if (normalizeSearchText(saint.name).includes(normalizedQuery)) {
+      return true;
+    }
+
+    if (saint.subtitle && normalizeSearchText(saint.subtitle).includes(normalizedQuery)) {
+      return true;
+    }
+
+    if (saint.patron_of.some((tag) => normalizeSearchText(tag).includes(normalizedQuery))) {
+      return true;
+    }
+
+    return matchesFeastQuery(saint.feast_month, saint.feast_day, cleanQuery);
+  });
+}
+
+/**
+ * Builds Next.js Open Graph / Twitter metadata from a public `get_saint_og_preview` row,
+ * or returns generic non-leaking sign-in metadata with `noindex` when unavailable.
+ */
+export function buildSaintOgMetadata(
+  preview: PublicSaintOgPreview | null,
+  slug: string,
+): Metadata {
+  if (!preview) {
+    return {
+      title: 'SAINTLY',
+      description: 'Sign in to read saint stories, daily prayers, and novenas on SAINTLY.',
+      robots: { index: false },
+    };
+  }
+
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000';
+  const targetSlug = preview.slug || slug;
+  const quote = preview.message_quote?.trim();
+  const description = quote
+    ? `“${quote}” — ${preview.name}`
+    : preview.teaser?.trim() ||
+      preview.fallback_excerpt?.trim() ||
+      `Read the story and prayers of ${preview.name} on SAINTLY.`;
+  const ogTitle = `${preview.name} · SAINTLY`;
+  const pageUrl = new URL(`/saints/${targetSlug}`, baseUrl).toString();
+  const ogImageUrl = new URL(`/api/og/saint/${targetSlug}`, baseUrl).toString();
+
+  return {
+    title: preview.name,
+    description,
+    openGraph: {
+      title: ogTitle,
+      description,
+      type: 'article',
+      url: pageUrl,
+      images: [
+        {
+          url: ogImageUrl,
+          width: 1200,
+          height: 630,
+          alt: preview.name,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: ogTitle,
+      description,
+      images: [ogImageUrl],
+    },
+  };
+}
+
+export async function loadPublicSaintOgPreview(
+  supabase: SupabaseClient<Database>,
+  slug: string,
+): Promise<PublicSaintOgPreview | null> {
+  const { data, error } = await supabase.rpc('get_saint_og_preview', { p_slug: slug });
+  if (error) {
+    console.error('loadPublicSaintOgPreview failed', error.code);
+    return null;
+  }
+  return data?.[0] ?? null;
+}
+
+export async function loadSaintsLibraryData(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+): Promise<SaintsLibraryData> {
+  const [saintsResult, favouritesResult] = await Promise.all([
+    supabase
+      .from('saints')
+      .select(
+        'id, slug, name, subtitle, feast_month, feast_day, rank, patron_of, teaser, background, portrait_path, portrait_alt, portrait_pos_x, portrait_pos_y, tint_primary, tint_secondary',
+      )
+      .eq('status', 'published')
+      .order('feast_month', { ascending: true })
+      .order('feast_day', { ascending: true })
+      .order('slug', { ascending: true }),
+    supabase
+      .from('user_favourites')
+      .select('saint_id, saints!inner(id)')
+      .eq('user_id', userId)
+      .eq('saints.status', 'published'),
+  ]);
+
+  if (saintsResult.error) {
+    console.error('loadSaintsLibraryData saints query failed', saintsResult.error.code);
+  }
+  if (favouritesResult.error) {
+    console.error('loadSaintsLibraryData favourites query failed', favouritesResult.error.code);
+  }
+
+  return {
+    saints: (saintsResult.data ?? []) as SaintLibraryItem[],
+    favouriteSaintIds: (favouritesResult.data ?? []).map((row) => row.saint_id),
+  };
+}
+
+export async function loadSaintDetailData(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+  slug: string,
+): Promise<SaintDetailData | null> {
+  const { data: saint, error: saintError } = await supabase
+    .from('saints')
+    .select(
+      'id, slug, name, subtitle, feast_month, feast_day, rank, lived, patron_of, honours, teaser, background, life, message_quote, message_source, message_text, portrait_path, portrait_alt, portrait_credit, portrait_pos_x, portrait_pos_y, tint_primary, tint_secondary, source_url',
+    )
+    .eq('slug', slug)
+    .eq('status', 'published')
+    .maybeSingle();
+
+  if (saintError) {
+    console.error('loadSaintDetailData saint query failed', saintError.code);
+    return null;
+  }
+
+  if (!saint) {
+    return null;
+  }
+
+  const [prayersResult, novenaResult, favouriteResult, progressResult, commonPrayersResult] =
+    await Promise.all([
+      supabase
+        .from('saint_prayers')
+        .select('id, slug, title, kind, note, sort_order')
+        .eq('saint_id', saint.id)
+        .order('sort_order', { ascending: true })
+        .order('slug', { ascending: true }),
+      supabase
+        .from('saint_novenas')
+        .select('id, title, when_prayed')
+        .eq('saint_id', saint.id)
+        .maybeSingle(),
+      supabase
+        .from('user_favourites')
+        .select('saint_id')
+        .eq('user_id', userId)
+        .eq('saint_id', saint.id)
+        .maybeSingle(),
+      supabase
+        .from('user_novena_progress')
+        .select('completed_days')
+        .eq('user_id', userId)
+        .eq('saint_id', saint.id)
+        .maybeSingle(),
+      supabase
+        .from('daily_prayers')
+        .select('id, slug, title, kind, note')
+        .eq('status', 'published')
+        .eq('category', 'common')
+        .order('sort_order', { ascending: true })
+        .limit(3),
+    ]);
+
+  if (prayersResult.error) {
+    console.error('loadSaintDetailData prayers query failed', prayersResult.error.code);
+  }
+  if (novenaResult.error) {
+    console.error('loadSaintDetailData novena query failed', novenaResult.error.code);
+  }
+  if (favouriteResult.error) {
+    console.error('loadSaintDetailData favourite query failed', favouriteResult.error.code);
+  }
+  if (progressResult.error) {
+    console.error('loadSaintDetailData novena progress query failed', progressResult.error.code);
+  }
+  if (commonPrayersResult.error) {
+    console.error('loadSaintDetailData common prayers query failed', commonPrayersResult.error.code);
+  }
+
+  const completedDays = Array.from({ length: 9 }, (_, index) =>
+    Boolean(progressResult.data?.completed_days?.[index]),
+  );
+
+  return {
+    saint: saint as SaintDetailRecord,
+    prayers: (prayersResult.data ?? []) as SaintPrayerSummary[],
+    novena: (novenaResult.data ?? null) as SaintNovenaSummary | null,
+    isFavourite: Boolean(favouriteResult.data),
+    completedDays,
+    commonPrayers: (commonPrayersResult.data ?? []) as CommonDailyPrayerSummary[],
   };
 }
