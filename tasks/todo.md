@@ -169,12 +169,12 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 9: Saints Library Search/Filter (`/saints`) & Saint Detail Views (`/saints/[slug]`, `/prayers`)
 **Description:** Build the Saints Library (`/saints`) with instant search (name, subtitle, patronage, `"March 19"`/`"19 March"`/`"Mar 19"` feast labels), month filter, and patronage chips; plus `/saints/[slug]` and `/saints/[slug]/prayers` with public OG metadata (`get_saint_og_preview`), Sign-In Gate, optional `honours`/facts rendering, conditional tab hiding, and `--reader-scale` applied to saint biographies.
 **Acceptance criteria:**
-- [ ] Searching `"lost"`, `"19 March"`, or `"Mar 19"` filters accurately; month and patronage chips combine cleanly.
-- [ ] Unauthenticated `/saints/[slug]` returns HTTP `200` with saint OG metadata and Sign-In Gate (zero `background`/`life`/`prayers` in RSC payload).
-- [ ] Saints with 0 prayers and no novena omit the `Prayers & Novenas` tab and `after-read` pray CTA; optional `honours`/`lived`/`patron_of` rows hide cleanly when empty.
+- [x] Searching `"lost"`, `"19 March"`, or `"Mar 19"` filters accurately; month and patronage chips combine cleanly.
+- [x] Unauthenticated `/saints/[slug]` returns HTTP `200` with saint OG metadata and Sign-In Gate (zero `background`/`life`/`prayers` in RSC payload).
+- [x] Saints with 0 prayers and no novena omit the `Prayers & Novenas` tab and `after-read` pray CTA; optional `honours`/`lived`/`patron_of` rows hide cleanly when empty.
 **Verification:**
-- [ ] Component/unit filter tests pass: `npm test`
-- [ ] `npm run build` succeeds
+- [x] Component/unit filter tests pass: `npm test`
+- [x] `npm run build` succeeds
 **Dependencies:** Task 8
 **Files likely touched:**
 - `src/app/(reader)/saints/page.tsx`
