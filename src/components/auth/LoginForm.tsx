@@ -35,6 +35,29 @@ export interface LoginFormProps {
 
 type Step = 'email' | 'otp';
 
+export interface OtpSendErrorLike {
+  name?: string;
+  message?: string;
+  status?: number;
+}
+
+export function formatOtpSendError(error: OtpSendErrorLike): string {
+  const message = error.message ?? '';
+  if (
+    error.name === 'AuthRetryableFetchError' ||
+    /failed to fetch|networkerror|fetch failed/i.test(message)
+  ) {
+    return 'Unable to reach the sign-in service. Make sure local Supabase is running and try again.';
+  }
+  if (
+    error.status === 429 ||
+    /rate limit|security purposes|only request this after/i.test(message)
+  ) {
+    return 'Please wait 30 seconds before requesting another 6-digit code.';
+  }
+  return 'Could not send your sign-in code. Please check your email and try again.';
+}
+
 export function LoginForm({ nextPath = '/', compact = false, initialError = null }: LoginFormProps) {
   const router = useRouter();
   const safeNext = safeNextPath(nextPath);
@@ -146,7 +169,7 @@ export function LoginForm({ nextPath = '/', compact = false, initialError = null
 
       if (error) {
         resetTurnstile();
-        setErrorMessage('Could not send your sign-in code. Please check your email and try again.');
+        setErrorMessage(formatOtpSendError(error));
         return;
       }
 

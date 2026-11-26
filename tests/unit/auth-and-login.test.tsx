@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LoginForm } from '@/components/auth/LoginForm';
+import { LoginForm, formatOtpSendError } from '@/components/auth/LoginForm';
 import { isEmbeddedWebView, parseInitialAdminEmails, promoteVerifiedInitialAdmin } from '@/lib/auth/guards';
 import type { Database } from '@/lib/supabase/database.types';
 
@@ -167,5 +167,17 @@ describe('LoginForm 6-digit OTP & WebView UX', () => {
 
     expect(screen.queryByRole('button', { name: /continue with google/i })).not.toBeInTheDocument();
     expect(screen.getByText(/inside a chat browser\?/i)).toBeInTheDocument();
+  });
+
+  it('formats offline, rate-limit cooldown, and generic OTP send errors accurately', () => {
+    expect(
+      formatOtpSendError({ name: 'AuthRetryableFetchError', message: 'Failed to fetch' }),
+    ).toMatch(/unable to reach the sign-in service/i);
+    expect(formatOtpSendError({ status: 429, message: 'Too many requests' })).toMatch(
+      /wait 30 seconds/i,
+    );
+    expect(formatOtpSendError({ message: 'Unable to validate email address: invalid format' })).toBe(
+      'Could not send your sign-in code. Please check your email and try again.',
+    );
   });
 });
