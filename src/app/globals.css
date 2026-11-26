@@ -1,0 +1,198 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   SAINTLY — Marian Royal Blue & Heavenly Gold Design System
+   WCAG AA contrast verified across Light Mode & Midnight Navy Dark Mode
+   ========================================================================== */
+
+:root {
+  --royal: #0a2a59;
+  --royal-ink: #ffffff;
+  --action: #0a2a59;
+  --action-ink: #ffffff;
+  --action-outline: #0a2a59;
+  --gold: #d6a644;
+  --gold-ink: #8a6314;
+  --gold-ui: #9e7118;
+  --gold-soft: rgba(214, 166, 68, 0.15);
+  --soft-blue: #8ba9cd;
+
+  --bg: #f5f8fc;
+  --bg-outer: #e4ecf6;
+  --surface: #ffffff;
+  --surface-2: #eaf0f8;
+  --ink: #0d1e38;
+  --ink-soft: #2b3f5c;
+  --muted: #4e637e;
+  --line: rgba(10, 42, 89, 0.12);
+
+  --shadow: 0 12px 32px rgba(10, 42, 89, 0.12);
+  --shadow-sm: 0 2px 10px rgba(10, 42, 89, 0.08);
+
+  --serif: 'EB Garamond', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  --radius: 22px;
+  --radius-sm: 14px;
+  --tabbar-h: 64px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --reader-scale: 1;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --royal: #163b73;
+    --royal-ink: #f4f6fa;
+    --action: #d6a644;
+    --action-ink: #081830;
+    --action-outline: #e5bc62;
+    --gold: #d6a644;
+    --gold-ink: #e5bc62;
+    --gold-ui: #d6a644;
+    --gold-soft: rgba(214, 166, 68, 0.16);
+    --soft-blue: #8ba9cd;
+
+    --bg: #081830;
+    --bg-outer: #050f1f;
+    --surface: #0f2444;
+    --surface-2: #16305a;
+    --ink: #f4f6fa;
+    --ink-soft: #d4dfee;
+    --muted: #9bb0cc;
+    --line: rgba(139, 169, 205, 0.18);
+
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+    --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.36);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --royal: #163b73;
+  --royal-ink: #f4f6fa;
+  --action: #d6a644;
+  --action-ink: #081830;
+  --action-outline: #e5bc62;
+  --gold: #d6a644;
+  --gold-ink: #e5bc62;
+  --gold-ui: #d6a644;
+  --gold-soft: rgba(214, 166, 68, 0.16);
+  --soft-blue: #8ba9cd;
+
+  --bg: #081830;
+  --bg-outer: #050f1f;
+  --surface: #0f2444;
+  --surface-2: #16305a;
+  --ink: #f4f6fa;
+  --ink-soft: #d4dfee;
+  --muted: #9bb0cc;
+  --line: rgba(139, 169, 205, 0.18);
+
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.36);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+.app-shell {
+  position: relative;
+  max-width: 480px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  background: var(--bg);
+}
+
+.admin-shell {
+  max-width: 1120px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  background: var(--bg);
+}
+
+@media (min-width: 520px) {
+  html,
+  body {
+    background: var(--bg-outer);
+  }
+  .app-shell {
+    box-shadow: 0 0 0 1px var(--line), 0 30px 80px rgba(5, 15, 31, 0.18);
+  }
+}
+
+.font-serif-display {
+  font-family: var(--serif);
+}
+
+.eyebrow {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold-ink);
+}
+
+/* Reader typography scaled consistently across prayers, novenas, and biographies */
+.prayer-text p,
+.prose p {
+  font-family: var(--serif);
+  font-size: calc(20px * var(--reader-scale));
+  line-height: 1.52;
+  color: var(--ink);
+}
+
+.prose p {
+  color: var(--ink-soft);
+}
+
+.prayer-text p.rubric {
+  font-style: italic;
+  color: var(--action-outline);
+  font-size: calc(18px * var(--reader-scale));
+}
+
+.card-surface {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
