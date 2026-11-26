@@ -140,7 +140,7 @@ Across Tasks:
 
 ### File Ownership & Central Integration
 - **Disjoint write scopes:** Never assign two concurrent agents to modify the same file. Reserve shared tracking and root config files (`tasks/plan.md`, `tasks/todo.md`, `package.json`, `tsconfig.json`) for central updates by the orchestrator after worker agents finish.
-- **Orchestrator verification gate:** Subagents run targeted checks on their slice and report back; the orchestrator runs the full verification suite (Section 2), updates `tasks/plan.md` and `tasks/todo.md`, and presents the completed work for user review per Section 5.
+- **Orchestrator verification gate:** Subagents run targeted checks on their slice and report back; the orchestrator runs the full verification suite (Section 2), updates `tasks/plan.md` and `tasks/todo.md`, and presents the completed work with explicit `What to Do Next` guidance per Section 5.
 
 ---
 
@@ -150,12 +150,22 @@ Across Tasks:
 
 Follow this 4-step lifecycle for every task/milestone:
 1. **Implement & Verify:** Complete the scoped task (or concurrent batch of independent tasks within the active milestone) -> run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` -> update `tasks/plan.md` and `tasks/todo.md`.
-2. **Present for Review:** Share a concise summary (`Changes Made`, `Verification Results`, `Intentionally Untouched`) and pause for explicit user approval.
+2. **Present for Review & Next Steps:** Share a concise summary (`Changes Made`, `Verification Results`, `Intentionally Untouched`, and **`What to Do Next`**) and pause for explicit user approval.
 3. **Pre-Commit Hygiene & Atomic Commit (Upon Approval):**
    - Inspect `git status --short` and `git diff` to confirm zero `.env*` secrets, `SUPABASE_SERVICE_ROLE_KEY`, personal email addresses, or `.next/` / build artifacts are staged.
    - Create clean, atomic Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`) with a clear subject line and short *why* body. Keep documentation/spec updates, refactors, and feature slices in separate commits.
-   - Verify `git status --short` is clean before starting the next task or milestone.
+   - Verify `git status --short` is clean before starting the next task or milestone, then confirm the commit hash and state the immediate next step.
 4. **Remote & History Safety:** Commit locally once approved; always ask before running `git push`, force-pushing, rebasing shared history, or deleting branches.
+
+### Post-Task & Post-Milestone "What to Do Next" Guidance
+Whenever a task or milestone finishes, always include a dedicated **`What to Do Next`** section in your response so the user never has to guess the next action:
+- **After a Task Completes:**
+  1. **Review & Commit Prompt:** Tell the user to review the summary and reply to approve committing the task (plus any optional manual route/UI check they can try locally).
+  2. **Next Queued Task(s):** Name the exact next unblocked task(s) in `tasks/todo.md` — specifying whether 1 sequential task runs next or multiple independent tasks can be assigned in parallel — or note that all tasks in the current milestone are ready for the Milestone Checkpoint.
+- **After a Milestone Completes (Checkpoint Reached):**
+  1. **Checkpoint Summary & Manual Checks:** State which `Checkpoint` in `tasks/plan.md` / `tasks/todo.md` is complete and list any recommended manual verification steps (e.g., testing 6-digit OTP in Mailpit, checking mobile viewports, or verifying `/admin` preview).
+  2. **Commit & Branch Guidance:** Prompt for approval on any remaining milestone commits (and ask if the user wants to `git push` the completed milestone).
+  3. **Next Milestone Preview:** Identify the next milestone and its opening unblocked task(s) from `tasks/plan.md` so the user can say *"continue to Milestone N"* when ready.
 
 ---
 
@@ -164,6 +174,7 @@ Follow this 4-step lifecycle for every task/milestone:
 ### Always Do
 - Validate every Server Action and API payload with `zod` and verify `supabase.auth.getUser()` on the server.
 - Enforce task/sub-task dependency order and disjoint file ownership whenever orchestrating subagents.
+- After every completed task or milestone, explicitly tell the user **what to do next** (approval/commit action, optional manual checks, and the next unblocked task(s) or milestone).
 - Keep `tasks/plan.md` and `tasks/todo.md` accurate as tasks and checkpoints complete.
 - Purge dynamic `CacheStorage`, `IndexedDB`, and user-scoped `localStorage` on Sign Out or user-ID change.
 - Strip EXIF/GPS metadata and normalize uploaded portraits via `sharp` into immutable `<uuid>.jpg` files.
