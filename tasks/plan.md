@@ -70,8 +70,8 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 ### Milestone 2: Auth, Sign-In Gate, Seed Pipeline & Account Safety
 - [x] Task 4: Supabase SSR/Browser/Admin Clients, Middleware & `getUser()` Auth Guards
 - [x] Task 5: In-Screen 6-Digit Email OTP + Turnstile + Google Login, Sign-In Gate & Admin Bootstrap
-- [ ] Task 6: Bundled Seed Portraits, Idempotent Seed Script & Local Supabase RLS Integration Tests
-- [ ] Task 7: Account Preferences (`/account`), Sign-Out Cache/Storage Purge & Self-Service Account Deletion
+- [x] Task 6: Bundled Seed Portraits, Idempotent Seed Script & Local Supabase RLS Integration Tests
+- [x] Task 7: Account Preferences (`/account`), Sign-Out Cache/Storage Purge & Self-Service Account Deletion
 
 **Checkpoint 2 — Auth, Seed & Safety:** Local Supabase starts, migrations + seed succeed, RLS tests enforce zero unauthenticated/cross-user leaks, and 6-digit OTP + admin bootstrap work end-to-end.
 

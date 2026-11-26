@@ -106,41 +106,44 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 6: Bundled Seed Portraits, Idempotent Seed Script & Local Supabase RLS Integration Tests
 **Description:** Bundle local public-domain copies of the 5 prototype portraits under `scripts/seed-assets/`, write idempotent `scripts/seed.ts` (processing portraits with `sharp` into `<uuid>.jpg` and migrating all 5 saints, 4 common prayers, and 8 starter Morning/Evening/Devotion prayers), and write Vitest integration tests proving every PostgreSQL RLS & trigger invariant against local Supabase.
 **Acceptance criteria:**
-- [ ] `npm run seed` succeeds offline from Wikimedia (`scripts/seed-assets/`), uploads normalized `.jpg` portraits, and populates saints + daily prayers idempotently.
-- [ ] Integration suite (`tests/integration/rls.test.ts`) proves: `anon` cannot read `saints`/`daily_prayers` or `.list()` `saint-portraits`; regular user cannot escalate `profiles.role` while `service_role` can; `user_favourites`/`user_novena_progress` reject draft UUIDs and isolate private intentions; `get_saint_og_preview` skips drafts; `admin_save_saint` rejects slug mutation after publish.
+- [x] `npm run seed` succeeds offline from Wikimedia (`scripts/seed-assets/`), uploads normalized `.jpg` portraits, and populates saints + daily prayers idempotently.
+- [x] Integration suite (`tests/integration/rls.test.ts`) proves: `anon` cannot read `saints`/`daily_prayers` or `.list()` `saint-portraits`; regular user cannot escalate `profiles.role` while `service_role` can; `user_favourites`/`user_novena_progress` reject draft UUIDs and isolate private intentions; `get_saint_og_preview` skips drafts; `admin_save_saint` rejects slug mutation after publish; and Mailpit 6-digit Email OTP delivers and verifies cleanly.
 **Verification:**
-- [ ] `npx supabase start && npx supabase db push && npm run seed`
-- [ ] `npm test` passes unit + integration suites
+- [x] `npx supabase start && npx supabase db push && npm run seed`
+- [x] `npm test` (`tests/unit/seed-data.test.ts`) and `npm run test:rls` (`tests/integration/rls.test.ts`) pass 100% against local Supabase
 **Dependencies:** Tasks 3, 4
 **Files likely touched:**
 - `scripts/seed-assets/*`
+- `src/lib/saints/seed-data.ts`
 - `scripts/seed.ts`
+- `vitest.integration.config.ts`
+- `tests/unit/seed-data.test.ts`
 - `tests/integration/rls.test.ts`
 **Estimated scope:** Medium
 
 ### Task 7: Account Preferences (`/account`), Sign-Out Cache/Storage Purge & Self-Service Account Deletion
 **Description:** Build `/account` allowing signed-in relatives to view their email, switch Theme (`System | Light | Dark`), adjust default Reader Text Size (`reader_step`), jump to `/admin` if `role === 'admin'`, sign out (triggering `purgeClientSessionData()` across `CacheStorage`, `IndexedDB`, and user `localStorage`), or permanently delete their own account and private data.
 **Acceptance criteria:**
-- [ ] `Sign Out` calls `supabase.auth.signOut()`, wipes dynamic service-worker caches, `IndexedDB`, and user-scoped `localStorage`, and navigates to `/login`.
-- [ ] `Delete My Account & Data` deletes the user via `service_role` server action (`auth.admin.deleteUser`), runs the same client purge, and signs out cleanly.
-- [ ] Theme & text size persist to `profiles` and update `<meta name="theme-color">` and `--reader-scale` immediately.
+- [x] `Sign Out` calls `supabase.auth.signOut()`, wipes dynamic service-worker caches, `IndexedDB`, and user-scoped `localStorage`, and navigates to `/login`.
+- [x] `Delete My Account & Data` deletes the user via `service_role` server action (`auth.admin.deleteUser`), runs the same client purge, and signs out cleanly.
+- [x] Theme & text size persist to `profiles` and update `<meta name="theme-color">` and `--reader-scale` immediately.
 **Verification:**
-- [ ] Unit tests for `purgeClientSessionData()` pass: `npm test`
-- [ ] `npm run lint && npm run typecheck`
+- [x] Unit tests for `purgeClientSessionData()` and `AccountSettings` pass: `npm test`
+- [x] `npm run lint && npm run typecheck`
 **Dependencies:** Tasks 4, 5
 **Files likely touched:**
 - `src/app/(reader)/account/page.tsx`
 - `src/app/(reader)/account/actions.ts`
 - `src/components/reader/AccountSettings.tsx`
 - `src/lib/offline/purge.ts`
-- `tests/unit/purge.test.ts`
+- `tests/unit/purge-and-account.test.tsx`
 **Estimated scope:** Medium (5 files)
 
 ### Checkpoint 2: After Tasks 4–7
-- [ ] Local Supabase starts cleanly; migrations and `npm run seed` complete with zero Wikimedia calls
-- [ ] Unit + RLS integration suites pass 100%
-- [ ] 6-digit Email OTP (via Mailpit) and `/account` preferences + Sign-Out purge verified manually
-- [ ] Review Milestone 2 with user before Milestone 3
+- [x] Local Supabase starts cleanly; migrations and `npm run seed` complete with zero Wikimedia calls
+- [x] Unit + RLS integration suites pass 100%
+- [x] 6-digit Email OTP (via Mailpit) and `/account` preferences + Sign-Out purge verified
+- [x] Review Milestone 2 with user before Milestone 3
 
 ---
 
