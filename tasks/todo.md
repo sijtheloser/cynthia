@@ -70,12 +70,12 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 4: Supabase SSR/Browser/Admin Clients, Middleware & `getUser()` Auth Guards
 **Description:** Implement Supabase browser, server-cookie, and `service_role` admin clients, Next.js session-refresh middleware (explicitly passing through shareable reader routes without `307` redirects so WhatsApp crawlers receive OG metadata), and server-side `getUser()`-based `requireUser` / `requireAdmin` guards plus idempotent `INITIAL_ADMIN_EMAILS` bootstrap helper.
 **Acceptance criteria:**
-- [ ] Zero calls to `supabase.auth.getSession()` for auth decisions; all server guards verify via `supabase.auth.getUser()`.
-- [ ] Middleware refreshes sessions and redirects unauthenticated requests *only* on `/account` and `/admin/**` (never redirecting `/`, `/saints/**`, or `/prayers/**`).
-- [ ] `promoteVerifiedInitialAdmin(user)` safely promotes verified emails matching `process.env.INITIAL_ADMIN_EMAILS` using `service_role`.
+- [x] Zero calls to `supabase.auth.getSession()` for auth decisions; all server guards verify via `supabase.auth.getUser()`.
+- [x] Middleware refreshes sessions and redirects unauthenticated requests *only* on `/account` and `/admin/**` (never redirecting `/`, `/saints/**`, or `/prayers/**`).
+- [x] `promoteVerifiedInitialAdmin(user)` safely promotes verified emails matching `process.env.INITIAL_ADMIN_EMAILS` using `service_role`.
 **Verification:**
-- [ ] Unit tests for guards & bootstrap matching pass: `npm test`
-- [ ] `npm run lint && npm run typecheck`
+- [x] Unit tests for guards & bootstrap matching pass: `npm test`
+- [x] `npm run lint && npm run typecheck`
 **Dependencies:** Tasks 2, 3
 **Files likely touched:**
 - `src/lib/supabase/client.ts`
@@ -88,12 +88,12 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 5: In-Screen 6-Digit Email OTP + Turnstile + Google Login, Sign-In Gate & Admin Bootstrap
 **Description:** Build `/login`, `/auth/callback`, `/api/auth/bootstrap-admin`, and the reusable HTTP `200` `SignInGate` component supporting in-screen 6-digit Email OTP (primary) with Cloudflare Turnstile passed directly to Supabase `signInWithOtp`, Google OAuth with embedded WebView detection (`FBAN`/`FBAV`/`Instagram`/`Messenger`/`Line`), and PKCE/`token_hash` exchange.
 **Acceptance criteria:**
-- [ ] Entering an email + passing Turnstile triggers `signInWithOtp`; entering the 6-digit code verifies inside the exact same window/PWA without opening Safari/Chrome, then runs `/api/auth/bootstrap-admin` and refreshes/redirects to `safeNextPath`.
-- [ ] Embedded WebView user agents show a calm warning on Google OAuth and spotlight the 6-digit email code flow.
-- [ ] Unauthenticated hits to shareable routes emit `Cache-Control: private, no-store` and `X-Saintly-Auth: gate`.
+- [x] Entering an email + passing Turnstile triggers `signInWithOtp`; entering the 6-digit code verifies inside the exact same window/PWA without opening Safari/Chrome, then runs `/api/auth/bootstrap-admin` and refreshes/redirects to `safeNextPath`.
+- [x] Embedded WebView user agents show a calm warning on Google OAuth and spotlight the 6-digit email code flow.
+- [x] Unauthenticated hits to shareable routes emit `Cache-Control: private, no-store` and `X-Saintly-Auth: gate`.
 **Verification:**
-- [ ] Component/unit tests pass: `npm test`
-- [ ] `npm run build` succeeds
+- [x] Component/unit tests pass: `npm test`
+- [x] `npm run build` succeeds
 **Dependencies:** Task 4
 **Files likely touched:**
 - `src/app/(auth)/login/page.tsx`
