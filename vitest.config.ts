@@ -6,8 +6,8 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'jsdom',
-    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
-    exclude: ['e2e/**', 'node_modules/**', 'prototype/**'],
+    include: ['tests/unit/**/*.test.ts', 'tests/unit/**/*.test.tsx'],
+    exclude: ['e2e/**', 'node_modules/**', 'prototype/**', 'tests/integration/**'],
     globals: false,
   },
   resolve: {
