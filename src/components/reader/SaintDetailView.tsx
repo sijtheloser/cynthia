@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { toggleSaintFavouriteAction } from '@/app/(reader)/saints/actions';
+import { QuoteCardModal } from '@/components/reader/QuoteCardModal';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
 import { formatFeastLabel } from '@/lib/saints/format';
 import type { SaintDetailData } from '@/lib/saints/queries';
@@ -27,8 +28,12 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
   const router = useRouter();
   const { saint, prayers, novena, completedDays, commonPrayers } = detail;
 
+  const messageQuote = saint.message_quote?.trim() || null;
+  const messageSource = saint.message_source?.trim() || null;
+
   const [saved, setSaved] = useState(detail.isFavourite);
   const [savingFav, setSavingFav] = useState(false);
+  const [quoteModalOpen, setQuoteModalOpen] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -102,6 +107,11 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
       }
     }
 
+    if (messageQuote) {
+      setQuoteModalOpen(true);
+      return;
+    }
+
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       try {
         await navigator.clipboard.writeText(shareUrl);
@@ -128,8 +138,6 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
     .map((p) => p.trim())
     .filter(Boolean);
   const lifeParagraphs = saint.life.map((p) => p.trim()).filter(Boolean);
-  const messageQuote = saint.message_quote?.trim() || null;
-  const messageSource = saint.message_source?.trim() || null;
   const messageReflection = saint.message_text?.trim() || null;
   const portraitCredit = saint.portrait_credit?.trim() || null;
   const safeSourceUrl = isSafeHttpsUrl(saint.source_url);
@@ -137,7 +145,8 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
   const completedCount = completedDays.filter(Boolean).length;
 
   return (
-    <main className="pb-[calc(var(--tabbar-h)+32px+var(--safe-bottom))]">
+    <>
+      <main className="pb-[calc(var(--tabbar-h)+32px+var(--safe-bottom))]">
       {/* Detail Hero */}
       <div className="relative">
         <SaintPortrait
@@ -450,6 +459,35 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
                     {messageReflection}
                   </p>
                 ) : null}
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setQuoteModalOpen(true)}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition active:scale-[0.98]"
+                    style={{
+                      background: 'rgba(255, 255, 255, 0.1)',
+                      borderColor: 'rgba(229, 188, 98, 0.55)',
+                      color: '#ffffff',
+                    }}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-4 w-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.9}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      style={{ color: '#e5bc62' }}
+                      aria-hidden="true"
+                    >
+                      <rect x="3" y="3" width="18" height="18" rx="3" />
+                      <path d="M8 10h8" />
+                      <path d="M8 14h5" />
+                    </svg>
+                    Share quote card
+                  </button>
+                </div>
               </figure>
             ) : null}
 
@@ -687,6 +725,18 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
           </div>
         )}
       </div>
-    </main>
+      </main>
+
+      {messageQuote ? (
+        <QuoteCardModal
+          open={quoteModalOpen}
+          onClose={() => setQuoteModalOpen(false)}
+          saintName={saint.name}
+          saintSlug={saint.slug}
+          quote={messageQuote}
+          source={messageSource}
+        />
+      ) : null}
+    </>
   );
 }
