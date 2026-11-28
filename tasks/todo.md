@@ -187,11 +187,11 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 10: Distraction-Free Prayer Reader (`--reader-scale`, Rubrics) & Unified Prayers Tab
 **Description:** Build the unified `/prayers` screen (`Daily | Novenas | Saint Prayers` segmented toggle) and focused tabbar-hidden prayer reader views (`/prayers/[slug]` and `/saints/[slug]/prayers/[prayerSlug]`) with `A / A` reader scale controls synced to `profiles.reader_step` and strict `(parenthetical)` rubric formatting.
 **Acceptance criteria:**
-- [ ] `/prayers` switches smoothly between Daily (Morning, Evening, Catholic Devotions, Common), Novenas (Active first + catalog with `--gold-ui` progress bars), and searchable/grouped Saint Prayers.
-- [ ] Lines starting with `"Pray "` (e.g. *The Angelus*) render as normal prayer text, while `(parenthetical lines)` render as `.rubric`.
-- [ ] Both prayer reader routes enforce HTTP `200` Sign-In Gate + `get_prayer_og_preview` metadata when unauthenticated.
+- [x] `/prayers` switches smoothly between Daily (Morning, Evening, Catholic Devotions, Common), Novenas (Active first + catalog with `--gold-ui` progress bars), and searchable/grouped Saint Prayers.
+- [x] Lines starting with `"Pray "` (e.g. *The Angelus*) render as normal prayer text, while `(parenthetical lines)` render as `.rubric`.
+- [x] Both prayer reader routes enforce HTTP `200` Sign-In Gate + `get_prayer_og_preview` metadata when unauthenticated.
 **Verification:**
-- [ ] `npm test && npm run lint && npm run typecheck`
+- [x] `npm test && npm run lint && npm run typecheck`
 **Dependencies:** Tasks 8, 9
 **Files likely touched:**
 - `src/app/(reader)/prayers/page.tsx`
@@ -204,11 +204,11 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 11: 9-Day Novena Tracker (`5+4` `>= 44px` Buttons, Private Intention, Reset vs Remove) & Synced Favourites
 **Description:** Build `/saints/[slug]/novena` with responsive `5 + 4` (`3×3` `< 360px`) `>= 44×44px` circular day buttons, private intention editor, distinct `Reset days` (keeps intention) vs `Remove novena` (deletes row) actions, and `/favourites` + reusable `FavouriteButton` action synced to `user_favourites` & `user_novena_progress`.
 **Acceptance criteria:**
-- [ ] All 9 novena day buttons measure `>= 44×44px` across `320px–480px` viewports.
-- [ ] `Reset days` clears `completed_days` while preserving `intention`; `Remove novena` deletes the progress row.
-- [ ] Favourites toggle syncs immediately to Postgres, updates `#fav-badge`, and omits the `Pray` link on cards whose saint has neither prayers nor a novena.
+- [x] All 9 novena day buttons measure `>= 44×44px` across `320px–480px` viewports.
+- [x] `Reset days` clears `completed_days` while preserving `intention`; `Remove novena` deletes the progress row.
+- [x] Favourites toggle syncs immediately to Postgres, updates `#fav-badge`, and omits the `Pray` link on cards whose saint has neither prayers nor a novena.
 **Verification:**
-- [ ] Unit/component tests + `npm run build`
+- [x] Unit/component tests + `npm run build`
 **Dependencies:** Tasks 8, 9
 **Files likely touched:**
 - `src/app/(reader)/saints/[slug]/novena/page.tsx`
@@ -221,11 +221,11 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 12: Node + `sharp` `< 200 KB` JPEG WhatsApp OG Endpoint & Authenticated Quote Image Card Modal
 **Description:** Implement `/api/og/saint/[slug]` on the Node.js runtime using bundled static `.ttf` `EB Garamond`, self-hosted `<uuid>.jpg` portraits, and `sharp` JPEG compression (`< 200 KB`) for WhatsApp previews, plus an auth-gated `?format=card` (`1080×1350`) Quote Card download and in-app share modal (hidden when `message_quote` is null).
 **Acceptance criteria:**
-- [ ] `GET /api/og/saint/francis` returns `image/jpeg` (`1200×630`, `< 200 KB`), renders cleanly when `message_quote` is null (using `teaser`/`fallback_excerpt`), and returns `404` for drafts.
-- [ ] `GET /api/og/saint/francis?format=card` returns `401` unauthenticated and `1080×1350` PNG when authenticated with a quote.
-- [ ] Share button in `SaintDetailView` triggers native Web Share or opens the Quote Card download/copy modal.
+- [x] `GET /api/og/saint/francis` returns `image/jpeg` (`1200×630`, `< 200 KB`), renders cleanly when `message_quote` is null (using `teaser`/`fallback_excerpt`), and returns `404` for drafts.
+- [x] `GET /api/og/saint/francis?format=card` returns `401` unauthenticated and `1080×1350` PNG when authenticated with a quote.
+- [x] Share button in `SaintDetailView` triggers native Web Share or opens the Quote Card download/copy modal.
 **Verification:**
-- [ ] API/unit tests verify `< 200 KB` JPEG output and `401`/`404` status codes: `npm test`
+- [x] API/unit tests verify `< 200 KB` JPEG output and `401`/`404` status codes: `npm test`
 **Dependencies:** Task 9
 **Files likely touched:**
 - `src/assets/fonts/*`
@@ -234,9 +234,9 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 **Estimated scope:** Medium (3–4 files)
 
 ### Checkpoint 3: After Tasks 8–12
-- [ ] All 4 offerings (`Today`, `Saints`, `Prayers`, `Favourites`), Novena `5+4` tracker, and WhatsApp OG/Quote Card endpoints build and pass tests
-- [ ] Verified in browser at `320px`, `390px`, and desktop widths in both Light and Dark mode
-- [ ] Review Milestone 3 with user before Milestone 4
+- [x] All 4 offerings (`Today`, `Saints`, `Prayers`, `Favourites`), Novena `5+4` tracker, and WhatsApp OG/Quote Card endpoints build and pass tests
+- [x] Verified in browser at `320px`, `390px`, and desktop widths in both Light and Dark mode
+- [x] Review Milestone 3 with user before Milestone 4
 
 ---
 

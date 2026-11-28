@@ -78,9 +78,9 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 ### Milestone 3: Core Reader Offerings & WhatsApp Sharing
 - [x] Task 8: Cozy 480px Reader Shell, 4-Tab Bar (`#fav-badge`) & Local-Time Today Screen (`/`)
 - [x] Task 9: Saints Library Search/Filter (`/saints`) & Saint Detail Views (`/saints/[slug]`, `/prayers`)
-- [ ] Task 10: Distraction-Free Prayer Reader (`--reader-scale`, `(parenthetical)` rubrics) & Unified Prayers Tab
-- [ ] Task 11: 9-Day Novena Tracker (`5+4` `>= 44px` buttons, Private Intention, Reset vs Remove) & Synced Favourites
-- [ ] Task 12: Node + `sharp` `< 200 KB` JPEG WhatsApp OG Endpoint & Authenticated Quote Image Card Modal
+- [x] Task 10: Distraction-Free Prayer Reader (`--reader-scale`, `(parenthetical)` rubrics) & Unified Prayers Tab
+- [x] Task 11: 9-Day Novena Tracker (`5+4` `>= 44px` buttons, Private Intention, Reset vs Remove) & Synced Favourites
+- [x] Task 12: Node + `sharp` `< 200 KB` JPEG WhatsApp OG Endpoint & Authenticated Quote Image Card Modal
 
 **Checkpoint 3 — Reader & Sharing:** All 4 offerings work cleanly on desktop and 320px–390px mobile viewports; unauthenticated `/saints/francis` emits valid `< 200 KB` JPEG OG metadata + Sign-In Gate.
 
