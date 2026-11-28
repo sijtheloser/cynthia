@@ -5,9 +5,10 @@
 - **Intent:** `docs/intent/saintly.md` — confirmed product goals, target audience, and non-goals.
 - **Technical Spec:** `docs/spec/saintly-v1.md` — authoritative design tokens, routes, PostgreSQL schema/RLS, PWA rules, and security invariants.
 - **Execution Tracking:** `tasks/plan.md` and `tasks/todo.md` — ordered milestones, vertical slices, and checkpoints.
+- **Session Handoff:** `handoff.md` — live session-continuity brief recording required pre-reading, current git/review state, and exact next work so a fresh agent session can resume seamlessly after a break.
 - **Archived Prototype:** `prototype/` — read-only reference for copy, tone, and seed content; never modify files inside `prototype/`.
 
-**Context discipline:** Before starting a task, load only the relevant section of `docs/spec/saintly-v1.md` plus 1–2 existing pattern files in `src/`. If code and spec ever conflict, stop and surface the conflict to the user rather than guessing.
+**Context discipline:** When starting or resuming via `handoff.md`, read `AGENTS.md`, `tasks/plan.md`, and `tasks/todo.md` first, then load only the specific section(s) of `docs/spec/saintly-v1.md` and the 1–3 existing pattern files in `src/` listed for the active task. If code and spec ever conflict, stop and surface the conflict to the user rather than guessing.
 
 ---
 
@@ -139,33 +140,41 @@ Across Tasks:
 ```
 
 ### File Ownership & Central Integration
-- **Disjoint write scopes:** Never assign two concurrent agents to modify the same file. Reserve shared tracking and root config files (`tasks/plan.md`, `tasks/todo.md`, `package.json`, `tsconfig.json`) for central updates by the orchestrator after worker agents finish.
-- **Orchestrator verification gate:** Subagents run targeted checks on their slice and report back; the orchestrator runs the full verification suite (Section 2), updates `tasks/plan.md` and `tasks/todo.md`, and presents the completed work with explicit `What to Do Next` guidance per Section 5.
+- **Disjoint write scopes:** Never assign two concurrent agents to modify the same file. Reserve shared tracking and root config files (`tasks/plan.md`, `tasks/todo.md`, `handoff.md`, `package.json`, `tsconfig.json`) for central updates by the orchestrator after worker agents finish.
+- **Orchestrator verification gate:** Subagents run targeted checks on their slice and report back; the orchestrator runs the full verification suite (Section 2), updates `tasks/plan.md`, `tasks/todo.md`, and `handoff.md`, and presents a concise review summary per Section 5.
 
 ---
 
-## 5. Version Control & Review-Gate Commit Protocol
+## 5. Version Control, Review-Gate Commit & Session Handoff Protocol
 
 **Mandatory rule:** Every reviewed and user-approved update MUST be committed to Git immediately upon approval, before starting the next task or milestone. Never accumulate multiple unreviewed milestones uncommitted, and never commit unapproved work without user confirmation.
 
+**Session continuity via `handoff.md` (no chat "What to Do Next" prompts):** Do **not** tell the user what to do next in chat responses. Instead, write and maintain root `handoff.md` so that if the user stops and continues hours later, a fresh agent can read `handoff.md` and immediately know what documentation to read first, where work stands, and what to build next.
+
 Follow this 4-step lifecycle for every task/milestone:
-1. **Implement & Verify:** Complete the scoped task (or concurrent batch of independent tasks within the active milestone) -> run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` -> update `tasks/plan.md` and `tasks/todo.md`.
-2. **Present for Review & Next Steps:** Share a concise summary (`Changes Made`, `Verification Results`, `Intentionally Untouched`, and **`What to Do Next`**) and pause for explicit user approval.
+1. **Implement, Verify & Write `handoff.md`:** Complete the scoped task (or concurrent batch of independent tasks within the active milestone) -> run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` (plus Supabase/RLS/E2E checks when applicable) -> update `tasks/plan.md`, `tasks/todo.md`, and `handoff.md` (marking `Review / Git State` as pending user review & commit).
+2. **Present Concise Review Summary:** Share a brief summary (`Changes Made`, `Verification Results`, `Intentionally Untouched`, confirmation that `handoff.md` is updated, and a one-line prompt to approve committing) and pause for explicit user approval. Do not output next-step roadmaps in chat.
 3. **Pre-Commit Hygiene & Atomic Commit (Upon Approval):**
    - Inspect `git status --short` and `git diff` to confirm zero `.env*` secrets, `SUPABASE_SERVICE_ROLE_KEY`, personal email addresses, or `.next/` / build artifacts are staged.
-   - Create clean, atomic Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`) with a clear subject line and short *why* body. Keep documentation/spec updates, refactors, and feature slices in separate commits.
-   - Verify `git status --short` is clean before starting the next task or milestone, then confirm the commit hash and state the immediate next step.
+   - Create clean, atomic Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`) with a clear subject line and short *why* body. Commit feature/code slices separately from tracking files; in the tracking commit (`tasks/plan.md`, `tasks/todo.md`, `handoff.md`), update `handoff.md` so `Review / Git State` records the feature commit hash and clean working tree.
+   - Verify `git status --short` is clean before starting the next task or milestone, and confirm the commit hash(es) concisely.
 4. **Remote & History Safety:** Commit locally once approved; always ask before running `git push`, force-pushing, rebasing shared history, or deleting branches.
 
-### Post-Task & Post-Milestone "What to Do Next" Guidance
-Whenever a task or milestone finishes, always include a dedicated **`What to Do Next`** section in your response so the user never has to guess the next action:
-- **After a Task Completes:**
-  1. **Review & Commit Prompt:** Tell the user to review the summary and reply to approve committing the task (plus any optional manual route/UI check they can try locally).
-  2. **Next Queued Task(s):** Name the exact next unblocked task(s) in `tasks/todo.md` — specifying whether 1 sequential task runs next or multiple independent tasks can be assigned in parallel — or note that all tasks in the current milestone are ready for the Milestone Checkpoint.
-- **After a Milestone Completes (Checkpoint Reached):**
-  1. **Checkpoint Summary & Manual Checks:** State which `Checkpoint` in `tasks/plan.md` / `tasks/todo.md` is complete and list any recommended manual verification steps (e.g., testing 6-digit OTP in Mailpit, checking mobile viewports, or verifying `/admin` preview).
-  2. **Commit & Branch Guidance:** Prompt for approval on any remaining milestone commits (and ask if the user wants to `git push` the completed milestone).
-  3. **Next Milestone Preview:** Identify the next milestone and its opening unblocked task(s) from `tasks/plan.md` so the user can say *"continue to Milestone N"* when ready.
+### Mandatory `handoff.md` Structure
+Whenever updating root `handoff.md` (after a task completes, at a milestone checkpoint, or upon commit), overwrite it cleanly with current facts (never append stale history) using these exact sections:
+1. **Read First (Required Documentation Before Any Work):**
+   - Explicitly instruct the resuming agent to read, in order, before making any edits:
+     1. `AGENTS.md` — coding conventions, security invariants, subagent concurrency rules, verification commands, and commit/handoff protocol.
+     2. `tasks/plan.md` and `tasks/todo.md` — milestone dependency graph, checkpoints, and task acceptance criteria.
+     3. Exact relevant section(s) of `docs/spec/saintly-v1.md` (by section number and heading, plus `docs/intent/saintly.md` if product scope applies) for the queued task(s).
+     4. Exact existing pattern files in `src/` (1–3 paths) to mirror established conventions.
+2. **Current Project & Review/Git State:**
+   - Active milestone, completed tasks/checkpoints so far, latest commit hash(es), and whether the working tree is `Committed & clean — ready for next task` or `Pending user review & commit` (listing uncommitted files so a resumed session never commits unapproved work without user confirmation or loses track of pending review).
+3. **Where & What to Work On Next:**
+   - **Pending Review Action (if uncommitted):** Note any uncommitted changes awaiting user approval before new task execution begins.
+   - **Next Unblocked Task(s) or Milestone Checkpoint:** Name the exact next task ID(s) and title(s) in `tasks/todo.md` (or the active Milestone Checkpoint, any manual browser/Mailpit checks, and the opening task(s) of the next milestone).
+   - **Orchestration & Disjoint File Ownership Plan:** Specify whether 1 sequential agent or multiple parallel subagents apply per Section 4, list exact files to create/modify per agent, and call out shared modules that must stay disjoint or be integrated centrally by the orchestrator.
+   - **Key Acceptance Criteria, Verification & Watchouts:** Highlight critical invariants, required verification commands (including local Supabase/Docker needs), and codebase details to reuse.
 
 ---
 
@@ -174,8 +183,8 @@ Whenever a task or milestone finishes, always include a dedicated **`What to Do 
 ### Always Do
 - Validate every Server Action and API payload with `zod` and verify `supabase.auth.getUser()` on the server.
 - Enforce task/sub-task dependency order and disjoint file ownership whenever orchestrating subagents.
-- After every completed task or milestone, explicitly tell the user **what to do next** (approval/commit action, optional manual checks, and the next unblocked task(s) or milestone).
-- Keep `tasks/plan.md` and `tasks/todo.md` accurate as tasks and checkpoints complete.
+- Maintain root `handoff.md` after every task, milestone checkpoint, and commit (always starting with mandatory "Read First" documentation links including `AGENTS.md`) instead of telling the user what to do next in chat.
+- Keep `tasks/plan.md`, `tasks/todo.md`, and `handoff.md` accurate as tasks and checkpoints complete.
 - Purge dynamic `CacheStorage`, `IndexedDB`, and user-scoped `localStorage` on Sign Out or user-ID change.
 - Strip EXIF/GPS metadata and normalize uploaded portraits via `sharp` into immutable `<uuid>.jpg` files.
 
