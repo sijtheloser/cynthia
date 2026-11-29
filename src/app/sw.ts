@@ -9,6 +9,7 @@ import {
   type PrecacheEntry,
   type RuntimeCaching,
   type SerwistGlobalConfig,
+  type SerwistPlugin,
 } from 'serwist';
 import {
   HTML_CACHE_NAME,
@@ -33,6 +34,22 @@ declare global {
 }
 
 const sw = self as unknown as ServiceWorkerGlobalScope;
+
+let cachePurgeGeneration = 0;
+
+const purgeGenerationPlugin: SerwistPlugin = {
+  handlerWillStart: async ({ state }) => {
+    if (state) {
+      state.purgeGeneration = cachePurgeGeneration;
+    }
+  },
+  cacheWillUpdate: async ({ response, state }) => {
+    if (!state || state.purgeGeneration !== cachePurgeGeneration) {
+      return null;
+    }
+    return response;
+  },
+};
 
 const NEVER_CACHED_METHODS: readonly HTTPMethod[] = [
   'GET',
@@ -87,6 +104,7 @@ const runtimeCaching: RuntimeCaching[] = [
       plugins: [
         rscCacheKeyPlugin,
         authGuardCachePlugin,
+        purgeGenerationPlugin,
         new ExpirationPlugin({ maxEntries: 80, maxAgeSeconds: 604_800 }),
       ],
     }),
@@ -105,6 +123,7 @@ const runtimeCaching: RuntimeCaching[] = [
       networkTimeoutSeconds: 4,
       plugins: [
         authGuardCachePlugin,
+        purgeGenerationPlugin,
         new ExpirationPlugin({ maxEntries: 60, maxAgeSeconds: 604_800 }),
       ],
     }),
@@ -131,6 +150,7 @@ const serwist = new Serwist({
 
 sw.addEventListener('message', (event) => {
   if (event.data?.type === 'SAINTLY_PURGE_USER_CACHES') {
+    cachePurgeGeneration += 1;
     const port = event.ports?.[0];
     event.waitUntil(
       Promise.all([caches.delete(HTML_CACHE_NAME), caches.delete(RSC_CACHE_NAME)])

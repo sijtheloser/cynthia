@@ -979,7 +979,10 @@ describe('IndexedDB Offline Pack, Coalescing Queue, Sync & Purge', () => {
     authChangeCallbacks.forEach((cb) => cb('SIGNED_OUT', null));
 
     await waitFor(async () => {
-      expect(swPostMessageSpy).toHaveBeenCalledWith({ type: 'SAINTLY_PURGE_USER_CACHES' });
+      expect(swPostMessageSpy).toHaveBeenCalled();
+      expect(swPostMessageSpy.mock.calls[0]?.[0]).toEqual({
+        type: 'SAINTLY_PURGE_USER_CACHES',
+      });
       expect(cacheDeleteSpy).toHaveBeenCalledWith('saintly-pages-html');
       expect(cacheDeleteSpy).toHaveBeenCalledWith('saintly-pages-rsc');
       expect(cacheDeleteSpy).not.toHaveBeenCalledWith('serwist-precache-v1');

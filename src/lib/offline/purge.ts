@@ -28,13 +28,42 @@ function deleteIndexedDbSafely(name: string): Promise<void> {
   });
 }
 
-function notifyServiceWorkerPurge(): void {
-  if (typeof navigator === 'undefined') return;
+function notifyServiceWorkerPurge(): Promise<void> {
+  if (typeof navigator === 'undefined') return Promise.resolve();
   try {
-    navigator.serviceWorker?.controller?.postMessage({ type: 'SAINTLY_PURGE_USER_CACHES' });
+    const controller = navigator.serviceWorker?.controller;
+    if (!controller) return Promise.resolve();
+
+    if (typeof MessageChannel !== 'undefined') {
+      return new Promise((resolve) => {
+        let settled = false;
+        const channel = new MessageChannel();
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          try {
+            channel.port1.close();
+          } catch {
+            // Ignore port close errors.
+          }
+          resolve();
+        };
+        const timer = setTimeout(done, 350);
+        channel.port1.onmessage = done;
+        try {
+          controller.postMessage({ type: 'SAINTLY_PURGE_USER_CACHES' }, [channel.port2]);
+        } catch {
+          done();
+        }
+      });
+    }
+
+    controller.postMessage({ type: 'SAINTLY_PURGE_USER_CACHES' });
   } catch {
     // Ignore errors when no active service worker controller is attached.
   }
+  return Promise.resolve();
 }
 
 /**
@@ -43,7 +72,7 @@ function notifyServiceWorkerPurge(): void {
  * pages after sign-out or account switching.
  */
 export async function purgeClientSessionData(): Promise<void> {
-  notifyServiceWorkerPurge();
+  await notifyServiceWorkerPurge();
 
   if (typeof caches !== 'undefined') {
     try {

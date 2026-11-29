@@ -99,17 +99,21 @@ async function hasAnyStaleClientSessionData(): Promise<boolean> {
   return pack !== null || queued.length > 0;
 }
 
-async function warmReaderRoutesAndPortraits(pack: OfflinePackPayload): Promise<void> {
+async function warmReaderRoutesAndPortraits(
+  pack: OfflinePackPayload,
+  signal?: AbortSignal,
+): Promise<void> {
   if (typeof navigator === 'undefined' || !navigator.serviceWorker?.controller) {
     return;
   }
 
   for (const route of CORE_WARM_ROUTES) {
-    if (navigator.onLine === false) return;
+    if (signal?.aborted || navigator.onLine === false) return;
     try {
       await fetch(route, {
         credentials: 'same-origin',
         headers: { Accept: 'text/html' },
+        signal,
       });
     } catch {
       // Best-effort warming.
@@ -125,11 +129,11 @@ async function warmReaderRoutesAndPortraits(pack: OfflinePackPayload): Promise<v
   ).slice(0, 60);
 
   for (let i = 0; i < portraitUrls.length; i += 3) {
-    if (navigator.onLine === false) return;
+    if (signal?.aborted || navigator.onLine === false) return;
     const batch = portraitUrls.slice(i, i + 3);
     await Promise.all(
       batch.map((url) =>
-        fetch(url, { mode: 'no-cors' }).catch(() => undefined),
+        fetch(url, { mode: 'no-cors', signal }).catch(() => undefined),
       ),
     );
   }
@@ -148,6 +152,7 @@ export function OfflineSyncProvider({
   const [syncedBannerVisible, setSyncedBannerVisible] = useState(false);
 
   const syncingRef = useRef(false);
+  const syncAbortRef = useRef<AbortController | null>(null);
   const syncedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refreshPendingCount = useCallback(async () => {
@@ -233,23 +238,29 @@ export function OfflineSyncProvider({
       }
 
       if (typeof fetch === 'function' && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        syncAbortRef.current?.abort();
+        const controller = new AbortController();
+        syncAbortRef.current = controller;
+
         try {
           const response = await fetch('/api/offline-pack', {
             credentials: 'same-origin',
             cache: 'no-store',
+            signal: controller.signal,
           });
           if (
+            !controller.signal.aborted &&
             response.ok &&
             response.headers.get('X-Saintly-Auth') === 'authenticated'
           ) {
             const pack = (await response.json()) as OfflinePackPayload;
-            if (pack && pack.version === 1 && pack.userId === userId) {
+            if (!controller.signal.aborted && pack && pack.version === 1 && pack.userId === userId) {
               await saveOfflinePack(pack);
-              void warmReaderRoutesAndPortraits(pack);
+              void warmReaderRoutesAndPortraits(pack, controller.signal);
             }
           }
         } catch {
-          // Ignore transient network errors when syncing offline snapshot.
+          // Ignore transient network errors or aborts when syncing offline snapshot.
         }
       }
     } finally {
@@ -336,6 +347,7 @@ export function OfflineSyncProvider({
             event === 'SIGNED_OUT' ||
             (userId !== null && sessionUserId !== null && sessionUserId !== userId)
           ) {
+            syncAbortRef.current?.abort();
             void purgeClientSessionData();
           }
         });
@@ -347,6 +359,7 @@ export function OfflineSyncProvider({
 
     return () => {
       cancelled = true;
+      syncAbortRef.current?.abort();
       unsubscribeAuth?.();
     };
   }, [refreshPendingCount, syncUserOfflineState, userId]);
