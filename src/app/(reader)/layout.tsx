@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
+import { OfflineSyncProvider } from '@/components/reader/OfflineSyncProvider';
 import { ReaderPrefsSync, type ThemePreference } from '@/components/reader/ReaderPrefsSync';
 import { TabBar } from '@/components/reader/TabBar';
 import { getCurrentUser } from '@/lib/auth/guards';
+import { toggleFavouriteAction, toggleNovenaDayAction } from '@/lib/saints/user-actions';
 
 export default async function ReaderLayout({
   children,
@@ -11,7 +13,7 @@ export default async function ReaderLayout({
   const { supabase, user } = await getCurrentUser();
 
   if (!user) {
-    return <>{children}</>;
+    return <OfflineSyncProvider userId={null}>{children}</OfflineSyncProvider>;
   }
 
   const [profileResult, favouriteCountResult] = await Promise.all([
@@ -30,10 +32,16 @@ export default async function ReaderLayout({
   const favouriteCount = favouriteCountResult.count ?? 0;
 
   return (
-    <div className="app-shell">
-      <ReaderPrefsSync userId={user.id} readerStep={readerStep} themePref={themePref} />
-      {children}
-      <TabBar favouriteCount={favouriteCount} />
-    </div>
+    <OfflineSyncProvider
+      userId={user.id}
+      replayFavourite={toggleFavouriteAction}
+      replayNovenaDay={toggleNovenaDayAction}
+    >
+      <div className="app-shell">
+        <ReaderPrefsSync userId={user.id} readerStep={readerStep} themePref={themePref} />
+        {children}
+        <TabBar favouriteCount={favouriteCount} />
+      </div>
+    </OfflineSyncProvider>
   );
 }

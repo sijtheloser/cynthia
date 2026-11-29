@@ -1,6 +1,7 @@
 export const DYNAMIC_CACHE_PREFIXES = ['saintly-pages-html', 'saintly-pages-rsc'] as const;
 export const OFFLINE_IDB_NAME = 'saintly-offline';
 export const USER_STORAGE_KEY_PREFIX = 'saintly:';
+export const ACTIVE_USER_STORAGE_KEY = 'saintly:activeUserId';
 
 export function getReaderStepStorageKey(userId: string): string {
   return `${USER_STORAGE_KEY_PREFIX}${userId}:readerStep`;
@@ -27,12 +28,23 @@ function deleteIndexedDbSafely(name: string): Promise<void> {
   });
 }
 
+function notifyServiceWorkerPurge(): void {
+  if (typeof navigator === 'undefined') return;
+  try {
+    navigator.serviceWorker?.controller?.postMessage({ type: 'SAINTLY_PURGE_USER_CACHES' });
+  } catch {
+    // Ignore errors when no active service worker controller is attached.
+  }
+}
+
 /**
  * Clears authenticated document/RSC caches, offline IndexedDB data, and user-scoped
  * localStorage keys so shared family devices never expose private intentions or gated
  * pages after sign-out or account switching.
  */
 export async function purgeClientSessionData(): Promise<void> {
+  notifyServiceWorkerPurge();
+
   if (typeof caches !== 'undefined') {
     try {
       const names = await caches.keys();

@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { toggleSaintFavouriteAction } from '@/app/(reader)/saints/actions';
+import { useOfflineSyncContext } from '@/components/reader/OfflineSyncProvider';
 import { QuoteCardModal } from '@/components/reader/QuoteCardModal';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
+import { enqueueOfflineMutation } from '@/lib/offline/idb';
 import { formatFeastLabel } from '@/lib/saints/format';
 import type { SaintDetailData } from '@/lib/saints/queries';
 
@@ -26,6 +28,7 @@ function isSafeHttpsUrl(raw: string | null | undefined): string | null {
 
 export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
   const router = useRouter();
+  const { userId } = useOfflineSyncContext();
   const { saint, prayers, novena, completedDays, commonPrayers } = detail;
 
   const messageQuote = saint.message_quote?.trim() || null;
@@ -62,8 +65,28 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
   async function handleToggleFavourite() {
     if (savingFav) return;
     const nextSaved = !saved;
+    const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
     setSaved(nextSaved);
     setSavingFav(true);
+
+    if (isOfflineNow && userId) {
+      try {
+        await enqueueOfflineMutation({
+          userId,
+          kind: 'favourite',
+          saintId: saint.id,
+          saintSlug: saint.slug,
+          desiredSaved: nextSaved,
+        });
+        announceStatus('Saved offline — will sync when connected.');
+      } catch {
+        setSaved(!nextSaved);
+        announceStatus('Could not update favourites. Please try again.');
+      } finally {
+        setSavingFav(false);
+      }
+      return;
+    }
 
     try {
       const result = await toggleSaintFavouriteAction({
@@ -80,7 +103,26 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
       setSaved(result.saved);
       announceStatus(result.saved ? 'Saved to Favourites' : 'Removed from Favourites');
       router.refresh();
-    } catch {
+    } catch (error) {
+      if (
+        userId &&
+        ((typeof navigator !== 'undefined' && navigator.onLine === false) ||
+          error instanceof TypeError)
+      ) {
+        try {
+          await enqueueOfflineMutation({
+            userId,
+            kind: 'favourite',
+            saintId: saint.id,
+            saintSlug: saint.slug,
+            desiredSaved: nextSaved,
+          });
+          announceStatus('Saved offline — will sync when connected.');
+          return;
+        } catch {
+          // Fall through to rollback.
+        }
+      }
       setSaved(!nextSaved);
       announceStatus('Could not update favourites. Please try again.');
     } finally {

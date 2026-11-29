@@ -1,3 +1,4 @@
+import withSerwistInit from '@serwist/next';
 import type { NextConfig } from 'next';
 
 function getSupabasePortraitPattern(): NonNullable<NextConfig['images']>['remotePatterns'] {
@@ -48,11 +49,29 @@ const cspDirectives = [
   `img-src ${imageSources.join(' ')}`,
   "font-src 'self' data:",
   `connect-src ${connectSources.join(' ')}`,
+  "worker-src 'self'",
+  "manifest-src 'self'",
   "frame-src 'self' https://challenges.cloudflare.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
 ].join('; ');
+
+const withSerwist = withSerwistInit({
+  swSrc: 'src/app/sw.ts',
+  swDest: 'public/sw.js',
+  register: false,
+  reloadOnOnline: false,
+  disable: process.env.NODE_ENV !== 'production',
+  additionalPrecacheEntries: [
+    { url: '/offline', revision: 'saintly-offline-v1' },
+    { url: '/icons/icon.svg', revision: 'saintly-icon-v1' },
+    { url: '/icons/icon-192.png', revision: 'saintly-icon-v1' },
+    { url: '/icons/icon-512.png', revision: 'saintly-icon-v1' },
+    { url: '/icons/icon-maskable-512.png', revision: 'saintly-icon-v1' },
+    { url: '/icons/apple-touch-icon.png', revision: 'saintly-icon-v1' },
+  ],
+});
 
 const nextConfig: NextConfig = {
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
@@ -71,8 +90,15 @@ const nextConfig: NextConfig = {
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
         ],
       },
+      {
+        source: '/sw.js',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+        ],
+      },
     ];
   },
 };
 
-export default nextConfig;
+export default withSerwist(nextConfig);

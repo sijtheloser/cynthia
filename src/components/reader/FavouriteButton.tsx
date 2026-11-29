@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { useOfflineSyncContext } from '@/components/reader/OfflineSyncProvider';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
+import { enqueueOfflineMutation } from '@/lib/offline/idb';
 import { formatFeastLabel, getSaintTeaser } from '@/lib/saints/format';
 import type { FavouriteSaintItem } from '@/lib/saints/novena-queries';
 import { formatCountdownLabel } from '@/lib/saints/queries';
@@ -29,8 +31,10 @@ export function FavouriteButton({
   onSavedChange,
 }: FavouriteButtonProps) {
   const router = useRouter();
+  const { userId } = useOfflineSyncContext();
   const [saved, setSaved] = useState(initialSaved);
   const [pending, setPending] = useState(false);
+  const [offlineMessage, setOfflineMessage] = useState<string | null>(null);
 
   useEffect(() => {
     setSaved(initialSaved);
@@ -40,8 +44,29 @@ export function FavouriteButton({
     if (pending) return;
 
     const nextSaved = !saved;
+    const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
     setSaved(nextSaved);
+    setOfflineMessage(null);
     setPending(true);
+
+    if (isOfflineNow && userId) {
+      try {
+        await enqueueOfflineMutation({
+          userId,
+          kind: 'favourite',
+          saintId,
+          saintSlug,
+          desiredSaved: nextSaved,
+        });
+        setOfflineMessage('Saved offline — will sync when connected.');
+        onSavedChange?.(nextSaved);
+      } catch {
+        setSaved(!nextSaved);
+      } finally {
+        setPending(false);
+      }
+      return;
+    }
 
     try {
       const result = await toggleFavouriteAction({ saintId, saintSlug });
@@ -53,7 +78,27 @@ export function FavouriteButton({
       setSaved(result.saved);
       onSavedChange?.(result.saved);
       router.refresh();
-    } catch {
+    } catch (error) {
+      if (
+        userId &&
+        ((typeof navigator !== 'undefined' && navigator.onLine === false) ||
+          error instanceof TypeError)
+      ) {
+        try {
+          await enqueueOfflineMutation({
+            userId,
+            kind: 'favourite',
+            saintId,
+            saintSlug,
+            desiredSaved: nextSaved,
+          });
+          setOfflineMessage('Saved offline — will sync when connected.');
+          onSavedChange?.(nextSaved);
+          return;
+        } catch {
+          // Fall through to rollback.
+        }
+      }
       setSaved(!nextSaved);
     } finally {
       setPending(false);
@@ -66,80 +111,94 @@ export function FavouriteButton({
 
   if (variant === 'button') {
     return (
+      <>
+        <button
+          type="button"
+          onClick={() => void handleToggle()}
+          disabled={pending}
+          aria-pressed={saved}
+          aria-label={label}
+          className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full border px-4 text-sm font-semibold transition active:scale-[0.98] disabled:opacity-60 ${className}`}
+          style={
+            saved
+              ? {
+                  background: 'var(--gold-soft)',
+                  borderColor: 'var(--gold-ui)',
+                  color: 'var(--gold-ink)',
+                }
+              : {
+                  background: 'var(--surface-2)',
+                  borderColor: 'var(--line)',
+                  color: 'var(--ink)',
+                }
+          }
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="h-4 w-4 shrink-0"
+            fill={saved ? 'currentColor' : 'none'}
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            style={{ color: saved ? 'var(--gold-ui)' : 'currentColor' }}
+            aria-hidden="true"
+          >
+            <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" />
+          </svg>
+          <span>{saved ? 'Saved to Favourites' : 'Save to Favourites'}</span>
+        </button>
+        {offlineMessage ? (
+          <span role="status" className="sr-only">
+            {offlineMessage}
+          </span>
+        ) : null}
+      </>
+    );
+  }
+
+  return (
+    <>
       <button
         type="button"
         onClick={() => void handleToggle()}
         disabled={pending}
         aria-pressed={saved}
         aria-label={label}
-        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full border px-4 text-sm font-semibold transition active:scale-[0.98] disabled:opacity-60 ${className}`}
+        className={`grid h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 place-items-center rounded-full border transition active:scale-[0.96] disabled:opacity-60 ${className}`}
         style={
           saved
             ? {
                 background: 'var(--gold-soft)',
                 borderColor: 'var(--gold-ui)',
-                color: 'var(--gold-ink)',
+                color: 'var(--gold-ui)',
               }
             : {
                 background: 'var(--surface-2)',
                 borderColor: 'var(--line)',
-                color: 'var(--ink)',
+                color: 'var(--muted)',
               }
         }
       >
         <svg
           viewBox="0 0 24 24"
-          className="h-4 w-4 shrink-0"
+          className="h-5 w-5"
           fill={saved ? 'currentColor' : 'none'}
           stroke="currentColor"
-          strokeWidth={2}
+          strokeWidth={1.9}
           strokeLinecap="round"
           strokeLinejoin="round"
-          style={{ color: saved ? 'var(--gold-ui)' : 'currentColor' }}
           aria-hidden="true"
         >
           <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" />
         </svg>
-        <span>{saved ? 'Saved to Favourites' : 'Save to Favourites'}</span>
       </button>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={() => void handleToggle()}
-      disabled={pending}
-      aria-pressed={saved}
-      aria-label={label}
-      className={`grid h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 place-items-center rounded-full border transition active:scale-[0.96] disabled:opacity-60 ${className}`}
-      style={
-        saved
-          ? {
-              background: 'var(--gold-soft)',
-              borderColor: 'var(--gold-ui)',
-              color: 'var(--gold-ui)',
-            }
-          : {
-              background: 'var(--surface-2)',
-              borderColor: 'var(--line)',
-              color: 'var(--muted)',
-            }
-      }
-    >
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill={saved ? 'currentColor' : 'none'}
-        stroke="currentColor"
-        strokeWidth={1.9}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" />
-      </svg>
-    </button>
+      {offlineMessage ? (
+        <span role="status" className="sr-only">
+          {offlineMessage}
+        </span>
+      ) : null}
+    </>
   );
 }
 

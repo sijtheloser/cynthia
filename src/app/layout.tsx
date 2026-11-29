@@ -13,6 +13,13 @@ export const metadata: Metadata = {
   },
   description:
     'Discover a different saint every day, pray morning and evening devotions, explore the Saints Library, and track nine-day novenas.',
+  icons: {
+    icon: [
+      { url: '/icons/icon.svg', type: 'image/svg+xml' },
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+    ],
+    apple: '/icons/apple-touch-icon.png',
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',

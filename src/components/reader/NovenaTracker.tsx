@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { useOfflineSyncContext } from '@/components/reader/OfflineSyncProvider';
+import { enqueueOfflineMutation } from '@/lib/offline/idb';
 import { getReaderStepStorageKey } from '@/lib/offline/purge';
 import { isRubricLine } from '@/lib/saints/format';
 import {
@@ -68,6 +70,8 @@ export function NovenaTracker({
   initialReaderStep,
 }: NovenaTrackerProps) {
   const router = useRouter();
+  const { userId: contextUserId } = useOfflineSyncContext();
+  const effectiveUserId = userId || contextUserId;
   const normalizedInitialDays = normalizeDays(initialCompletedDays);
 
   const [completedDays, setCompletedDays] = useState<boolean[]>(normalizedInitialDays);
@@ -128,10 +132,31 @@ export function NovenaTracker({
       // Ignore storage write errors in restricted private browsing modes.
     }
 
-    const result = await updateNovenaReaderStepAction({ readerStep: nextStep });
-    if (!result.ok) {
-      setErrorMessage(result.error);
+    try {
+      const result = await updateNovenaReaderStepAction({ readerStep: nextStep });
+      if (!result.ok) {
+        setErrorMessage(result.error);
+      }
+    } catch {
+      // Preserve local reader scale offline without interrupting prayer reading.
     }
+  }
+
+  async function applyOfflineDayToggle(dayIndex: number, nextCompleted: boolean) {
+    if (!effectiveUserId) return;
+    const optimisticDays = normalizeDays(completedDays);
+    optimisticDays[dayIndex] = nextCompleted;
+    await enqueueOfflineMutation({
+      userId: effectiveUserId,
+      kind: 'novena_day',
+      saintId: saint.id,
+      saintSlug: saint.slug,
+      dayIndex,
+      completed: nextCompleted,
+    });
+    setCompletedDays(optimisticDays);
+    setHasProgressRow(true);
+    setStatusMessage('Saved offline — will sync when connected.');
   }
 
   async function handleToggleSelectedDay() {
@@ -141,28 +166,57 @@ export function NovenaTracker({
     setStatusMessage(null);
 
     const nextCompleted = !completedDays[currentDay];
-    const result = await toggleNovenaDayAction({
-      saintId: saint.id,
-      saintSlug: saint.slug,
-      dayIndex: currentDay,
-      completed: nextCompleted,
-    });
+    const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
 
-    setTogglingDay(false);
-
-    if (!result.ok) {
-      setErrorMessage(result.error);
+    if (isOfflineNow && effectiveUserId) {
+      try {
+        await applyOfflineDayToggle(currentDay, nextCompleted);
+      } catch {
+        setErrorMessage('Could not update novena progress. Please try again.');
+      } finally {
+        setTogglingDay(false);
+      }
       return;
     }
 
-    setCompletedDays(normalizeDays(result.completedDays));
-    setHasProgressRow(true);
-    setStatusMessage(
-      nextCompleted
-        ? `Day ${currentDay + 1} marked as prayed.`
-        : `Day ${currentDay + 1} marked as not prayed.`,
-    );
-    router.refresh();
+    try {
+      const result = await toggleNovenaDayAction({
+        saintId: saint.id,
+        saintSlug: saint.slug,
+        dayIndex: currentDay,
+        completed: nextCompleted,
+      });
+
+      if (!result.ok) {
+        setErrorMessage(result.error);
+        return;
+      }
+
+      setCompletedDays(normalizeDays(result.completedDays));
+      setHasProgressRow(true);
+      setStatusMessage(
+        nextCompleted
+          ? `Day ${currentDay + 1} marked as prayed.`
+          : `Day ${currentDay + 1} marked as not prayed.`,
+      );
+      router.refresh();
+    } catch (error) {
+      if (
+        effectiveUserId &&
+        ((typeof navigator !== 'undefined' && navigator.onLine === false) ||
+          error instanceof TypeError)
+      ) {
+        try {
+          await applyOfflineDayToggle(currentDay, nextCompleted);
+          return;
+        } catch {
+          // Fall through to error message.
+        }
+      }
+      setErrorMessage('Could not update novena progress. Please try again.');
+    } finally {
+      setTogglingDay(false);
+    }
   }
 
   async function handleSaveIntention(event: React.FormEvent<HTMLFormElement>) {
@@ -173,24 +227,28 @@ export function NovenaTracker({
     setErrorMessage(null);
     setStatusMessage(null);
 
-    const result = await saveNovenaIntentionAction({
-      saintId: saint.id,
-      saintSlug: saint.slug,
-      intention: intentionDraft,
-    });
+    try {
+      const result = await saveNovenaIntentionAction({
+        saintId: saint.id,
+        saintSlug: saint.slug,
+        intention: intentionDraft,
+      });
 
-    setSavingIntention(false);
+      if (!result.ok) {
+        setErrorMessage(result.error);
+        return;
+      }
 
-    if (!result.ok) {
-      setErrorMessage(result.error);
-      return;
+      setSavedIntention(result.intention);
+      setIntentionDraft(result.intention ?? '');
+      setHasProgressRow(true);
+      setStatusMessage(result.intention ? 'Private intention saved.' : 'Private intention cleared.');
+      router.refresh();
+    } catch {
+      setErrorMessage('Connect to the internet to update your private intention.');
+    } finally {
+      setSavingIntention(false);
     }
-
-    setSavedIntention(result.intention);
-    setIntentionDraft(result.intention ?? '');
-    setHasProgressRow(true);
-    setStatusMessage(result.intention ? 'Private intention saved.' : 'Private intention cleared.');
-    router.refresh();
   }
 
   async function handleResetDays() {
@@ -199,26 +257,30 @@ export function NovenaTracker({
     setErrorMessage(null);
     setStatusMessage(null);
 
-    const result = await resetNovenaDaysAction({
-      saintId: saint.id,
-      saintSlug: saint.slug,
-    });
+    try {
+      const result = await resetNovenaDaysAction({
+        saintId: saint.id,
+        saintSlug: saint.slug,
+      });
 
-    setResettingDays(false);
+      if (!result.ok) {
+        setErrorMessage(result.error);
+        return;
+      }
 
-    if (!result.ok) {
-      setErrorMessage(result.error);
-      return;
+      setCompletedDays(normalizeDays(result.completedDays));
+      setCurrentDay(0);
+      setSavedIntention(result.intention);
+      if (result.intention !== null) {
+        setIntentionDraft(result.intention);
+      }
+      setStatusMessage('Novena days reset to 0 of 9. Your private intention was kept.');
+      router.refresh();
+    } catch {
+      setErrorMessage('Connect to the internet to reset novena days.');
+    } finally {
+      setResettingDays(false);
     }
-
-    setCompletedDays(normalizeDays(result.completedDays));
-    setCurrentDay(0);
-    setSavedIntention(result.intention);
-    if (result.intention !== null) {
-      setIntentionDraft(result.intention);
-    }
-    setStatusMessage('Novena days reset to 0 of 9. Your private intention was kept.');
-    router.refresh();
   }
 
   async function handleRemoveNovena() {
@@ -227,25 +289,29 @@ export function NovenaTracker({
     setErrorMessage(null);
     setStatusMessage(null);
 
-    const result = await removeNovenaAction({
-      saintId: saint.id,
-      saintSlug: saint.slug,
-    });
+    try {
+      const result = await removeNovenaAction({
+        saintId: saint.id,
+        saintSlug: saint.slug,
+      });
 
-    setRemovingNovena(false);
+      if (!result.ok) {
+        setErrorMessage(result.error);
+        return;
+      }
 
-    if (!result.ok) {
-      setErrorMessage(result.error);
-      return;
+      setCompletedDays(normalizeDays([]));
+      setCurrentDay(0);
+      setSavedIntention(null);
+      setIntentionDraft('');
+      setHasProgressRow(false);
+      setStatusMessage('Novena removed from your progress.');
+      router.refresh();
+    } catch {
+      setErrorMessage('Connect to the internet to remove this novena.');
+    } finally {
+      setRemovingNovena(false);
     }
-
-    setCompletedDays(normalizeDays([]));
-    setCurrentDay(0);
-    setSavedIntention(null);
-    setIntentionDraft('');
-    setHasProgressRow(false);
-    setStatusMessage('Novena removed from your progress.');
-    router.refresh();
   }
 
   const completedCount = completedDays.filter(Boolean).length;
