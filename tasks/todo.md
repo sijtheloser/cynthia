@@ -291,7 +291,7 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 **Estimated scope:** Medium (5 files)
 
 ### Checkpoint 4: After Tasks 13–15
-- [ ] Desktop and mobile `/admin` workflows verified end-to-end (upload portrait, focal tap, draft -> live preview -> publish saint, add daily prayer)
+- [x] Desktop and mobile `/admin` workflows verified end-to-end (upload portrait, focal tap, draft -> live preview -> publish saint, add daily prayer)
 - [x] `npm run lint && npm run typecheck && npm test && npm run build` pass cleanly
 - [x] Review Milestone 4 with user before Milestone 5
 
@@ -318,10 +318,10 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 17: Playwright End-to-End Suite
 **Description:** Author `playwright.config.ts` and comprehensive `e2e/` test suites exercising unauthenticated OG + Sign-In Gate checks, 6-digit OTP login with Turnstile test key (reading Mailpit API), 4-tab navigation & search, `5+4` novena `>= 44px` buttons + `Reset days` intention preservation, offline reading + Sign-Out purge, and desktop + mobile `/admin` publishing flows.
 **Acceptance criteria:**
-- [ ] `npm run test:e2e` executes cleanly against local Next.js + local Supabase + Mailpit.
-- [ ] Every critical security & UX invariant in Section 8 of `docs/spec/saintly-v1.md` is asserted without skipped or relaxed assertions.
+- [x] `npm run test:e2e` executes cleanly against local Next.js + local Supabase + Mailpit.
+- [x] Every critical security & UX invariant in Section 8 of `docs/spec/saintly-v1.md` is asserted without skipped or relaxed assertions.
 **Verification:**
-- [ ] `npm run test:e2e` passes 100%
+- [x] `npm run test:e2e` passes 100%
 **Dependencies:** Tasks 12, 14, 15, 16
 **Files likely touched:**
 - `playwright.config.ts`
