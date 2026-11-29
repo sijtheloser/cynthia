@@ -86,8 +86,8 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 
 ### Milestone 4: Curator `/admin` CMS Slices
 - [x] Task 13: Responsive Admin Shell, Overview Dashboard & `sharp` Portrait Upload Pipeline + FocalPointPicker
-- [ ] Task 14: Responsive Saint Editor (`>= 960px` Split / `< 960px` Toggle), Atomic `admin_save_saint` Save & Live Mobile Preview
-- [ ] Task 15: Daily Prayers & Devotions Admin Editor (`/admin/prayers/**`) with Live Preview
+- [x] Task 14: Responsive Saint Editor (`>= 960px` Split / `< 960px` Toggle), Atomic `admin_save_saint` Save & Live Mobile Preview
+- [x] Task 15: Daily Prayers & Devotions Admin Editor (`/admin/prayers/**`) with Live Preview
 
 **Checkpoint 4 — Curator CMS:** Admin can upload an iPhone portrait, set focal point, save an incomplete draft, preview live on desktop and mobile widths, publish atomically, and edit daily prayers.
 

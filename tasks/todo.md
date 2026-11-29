@@ -261,10 +261,10 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 14: Responsive Saint Editor (`>= 960px` Split / `< 960px` Toggle), Atomic `admin_save_saint` Save & Live Mobile Preview
 **Description:** Build `/admin/saints`, `/admin/saints/new`, and `/admin/saints/[id]` with split Form + `390px` Live Mobile Preview at `>= 960px` and sticky `Edit | Live Preview` toggle below `960px`, NFD auto-slugging locked after first publish, flexible Draft vs Publish validation, collapsible optional cards (Identity/Patronage/Honours, Quote, Prayers, 9-Day Novena, Credits/Source), and full route + OG cache revalidation.
 **Acceptance criteria:**
-- [ ] Aunt can save an incomplete Draft (Name + Feast Day only), preview live on both desktop and phone widths, publish atomically via `admin_save_saint`, unpublish without losing `published_at`, and delete with orphan portrait cleanup.
-- [ ] Editing a published saint's name preserves its locked `slug`.
+- [x] Aunt can save an incomplete Draft (Name + Feast Day only), preview live on both desktop and phone widths, publish atomically via `admin_save_saint`, unpublish without losing `published_at`, and delete with orphan portrait cleanup.
+- [x] Editing a published saint's name preserves its locked `slug`.
 **Verification:**
-- [ ] Zod discriminated schema tests + `npm run build`
+- [x] Zod discriminated schema tests + `npm run build`
 **Dependencies:** Task 13
 **Files likely touched:**
 - `src/app/admin/saints/page.tsx`
@@ -277,10 +277,10 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 15: Daily Prayers & Devotions Admin Editor (`/admin/prayers/**`) with Live Preview
 **Description:** Build `/admin/prayers`, `/admin/prayers/new`, and `/admin/prayers/[id]` enabling the curator to create, preview live on mobile, draft/publish, reorder, and delete Morning Prayers, Evening Prayers, Catholic Devotions, and Common Prayers (`daily_prayers`).
 **Acceptance criteria:**
-- [ ] Curator can manage all 4 categories with live mobile `PrayerReader` preview showing `(parenthetical)` rubric styling.
-- [ ] Saving/publishing revalidates `/`, `/prayers`, and `/prayers/[slug]`, and locks published slugs.
+- [x] Curator can manage all 4 categories with live mobile `PrayerReader` preview showing `(parenthetical)` rubric styling.
+- [x] Saving/publishing revalidates `/`, `/prayers`, and `/prayers/[slug]`, and locks published slugs.
 **Verification:**
-- [ ] `npm test && npm run lint && npm run typecheck && npm run build`
+- [x] `npm test && npm run lint && npm run typecheck && npm run build`
 **Dependencies:** Task 13
 **Files likely touched:**
 - `src/app/admin/prayers/page.tsx`
@@ -292,8 +292,8 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 
 ### Checkpoint 4: After Tasks 13–15
 - [ ] Desktop and mobile `/admin` workflows verified end-to-end (upload portrait, focal tap, draft -> live preview -> publish saint, add daily prayer)
-- [ ] `npm run lint && npm run typecheck && npm test && npm run build` pass cleanly
-- [ ] Review Milestone 4 with user before Milestone 5
+- [x] `npm run lint && npm run typecheck && npm test && npm run build` pass cleanly
+- [x] Review Milestone 4 with user before Milestone 5
 
 ---
 
