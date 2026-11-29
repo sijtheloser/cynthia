@@ -92,7 +92,7 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 **Checkpoint 4 — Curator CMS:** Admin can upload an iPhone portrait, set focal point, save an incomplete draft, preview live on desktop and mobile widths, publish atomically, and edit daily prayers.
 
 ### Milestone 5: Offline PWA, End-to-End Verification & Launch Readiness
-- [ ] Task 16: Serwist PWA Manifest, Auth-Guarded HTML/RSC Caches & Authenticated `IndexedDB` Offline Sync/Queue
+- [x] Task 16: Serwist PWA Manifest, Auth-Guarded HTML/RSC Caches & Authenticated `IndexedDB` Offline Sync/Queue
 - [ ] Task 17: Playwright End-to-End Suite (Auth Gate + OG, 6-Digit OTP, Reader/Novena, Desktop+Mobile Admin, Sign-Out Purge)
 - [ ] Task 18: WCAG AA Contrast & Ergonomics Audit, Production Build & Deployment/DNS Runbook
 

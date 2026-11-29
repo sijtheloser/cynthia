@@ -302,10 +302,10 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 16: Serwist PWA Manifest, Auth-Guarded HTML/RSC Caches & Authenticated `IndexedDB` Offline Sync/Queue
 **Description:** Wire `src/app/manifest.ts`, custom Royal Blue & Heavenly Gold PWA icons (`192`, `512`, `maskable`, Apple icon), `src/app/sw.ts` via Serwist (`NetworkOnly` on `/admin/**`, `/account`, `/login`, `/auth/**`; separate `saintly-pages-html` vs `saintly-pages-rsc` caches; `X-Saintly-Auth: authenticated` guard), `/api/offline-pack`, `IndexedDB` offline snapshot + toggle queue, and automatic `auth.onAuthStateChange` `SIGNED_OUT` / user-switch cache purge.
 **Acceptance criteria:**
-- [ ] Signed-in reader can read cached saints, prayers, novenas, and portraits offline and toggle favourites/novena days (queued + synced on reconnect).
-- [ ] Unauthenticated Sign-In Gate responses (`X-Saintly-Auth: gate`) are never cached; signing out completely purges `saintly-pages-html`, `saintly-pages-rsc`, `IndexedDB`, and user-scoped `localStorage`.
+- [x] Signed-in reader can read cached saints, prayers, novenas, and portraits offline and toggle favourites/novena days (queued + synced on reconnect).
+- [x] Unauthenticated Sign-In Gate responses (`X-Saintly-Auth: gate`) are never cached; signing out completely purges `saintly-pages-html`, `saintly-pages-rsc`, `IndexedDB`, and user-scoped `localStorage`.
 **Verification:**
-- [ ] Production PWA build (`npm run build`) + offline unit/integration checks (`npm test`)
+- [x] Production PWA build (`npm run build`) + offline unit/integration checks (`npm test`)
 **Dependencies:** Tasks 7, 11
 **Files likely touched:**
 - `src/app/manifest.ts`
