@@ -85,7 +85,7 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 **Checkpoint 3 — Reader & Sharing:** All 4 offerings work cleanly on desktop and 320px–390px mobile viewports; unauthenticated `/saints/francis` emits valid `< 200 KB` JPEG OG metadata + Sign-In Gate.
 
 ### Milestone 4: Curator `/admin` CMS Slices
-- [ ] Task 13: Responsive Admin Shell, Overview Dashboard & `sharp` Portrait Upload Pipeline + FocalPointPicker
+- [x] Task 13: Responsive Admin Shell, Overview Dashboard & `sharp` Portrait Upload Pipeline + FocalPointPicker
 - [ ] Task 14: Responsive Saint Editor (`>= 960px` Split / `< 960px` Toggle), Atomic `admin_save_saint` Save & Live Mobile Preview
 - [ ] Task 15: Daily Prayers & Devotions Admin Editor (`/admin/prayers/**`) with Live Preview
 

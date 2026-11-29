@@ -245,10 +245,10 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 13: Responsive Admin Shell, Overview Dashboard & `sharp` Portrait Upload Pipeline + FocalPointPicker
 **Description:** Build the wide (`1120px`) `/admin` shell and overview dashboard (`/admin`), plus the admin-only portrait upload Server Action/API using `sharp` (`HEIC/JPEG/PNG/WebP` up to `15 MB` -> magic-byte verified, EXIF/GPS stripped, max `1600px`, baseline `.jpg`, immutable `<uuid>.jpg`, dark-clamped tint extraction `<= 0.18` luminance, orphan cleanup) and interactive `FocalPointPicker`.
 **Acceptance criteria:**
-- [ ] Non-admins hitting `/admin/**` are redirected to `/`; admins see Published/Draft counts, Today's preview, and quick add buttons.
-- [ ] Uploading an image converts it server-side to `<uuid>.jpg` with zero EXIF metadata and luminance-clamped dark tints; tapping the image sets `portrait_pos_x` / `portrait_pos_y` visually without typing CSS coordinates.
+- [x] Non-admins hitting `/admin/**` are redirected to `/`; admins see Published/Draft counts, Today's preview, and quick add buttons.
+- [x] Uploading an image converts it server-side to `<uuid>.jpg` with zero EXIF metadata and luminance-clamped dark tints; tapping the image sets `portrait_pos_x` / `portrait_pos_y` visually without typing CSS coordinates.
 **Verification:**
-- [ ] Unit tests for `sharp` tint clamping and upload validation pass: `npm test`
+- [x] Unit tests for `sharp` tint clamping and upload validation pass: `npm test`
 **Dependencies:** Tasks 4, 6
 **Files likely touched:**
 - `src/app/admin/layout.tsx`
