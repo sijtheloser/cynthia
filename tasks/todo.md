@@ -334,11 +334,11 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 18: WCAG AA Contrast & Ergonomics Audit, Production Build & Deployment/DNS Runbook
 **Description:** Perform final automated & manual contrast/tap-target (`>= 44×44px`) verification across Light and Midnight Navy Dark modes (`--reader-scale` on both prayers and biographies), verify zero lint/typecheck/build issues, and write `docs/deployment-runbook.md` covering Stage 2 Cloudflare `.com`/`.app` domain setup, Resend `mail.<domain>` SPF/DKIM/DMARC, Supabase Pro + Turnstile + Google OAuth env vars, and aunt onboarding steps.
 **Acceptance criteria:**
-- [ ] Contrast audit confirms `>= 4.5:1` text and `>= 3:1` UI graphics across light and dark modes; `9` novena buttons measure `>= 44×44px` at `320px` and `390px`.
-- [ ] `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:e2e`, and `npm run build` all pass cleanly after final edits.
-- [ ] `docs/deployment-runbook.md` documents exact Vercel, Supabase Pro, Cloudflare Turnstile/DNS, and Resend setup steps.
+- [x] Contrast audit confirms `>= 4.5:1` text and `>= 3:1` UI graphics across light and dark modes; `9` novena buttons measure `>= 44×44px` at `320px` and `390px`.
+- [x] `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:e2e`, and `npm run build` all pass cleanly after final edits.
+- [x] `docs/deployment-runbook.md` documents exact Vercel, Supabase Pro, Cloudflare Turnstile/DNS, and Resend setup steps.
 **Verification:**
-- [ ] `npm run lint && npm run typecheck && npm test && npm run test:e2e && npm run build`
+- [x] `npm run lint && npm run typecheck && npm test && npm run test:e2e && npm run build`
 **Dependencies:** Task 17
 **Files likely touched:**
 - `docs/deployment-runbook.md`
@@ -346,5 +346,5 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 **Estimated scope:** Small
 
 ### Checkpoint 5: Complete
-- [ ] All 18 tasks and all 6 Success Criteria in `docs/spec/saintly-v1.md` verified and passing
-- [ ] Ready for user review and Stage 2 production launch
+- [x] All 18 tasks and all 6 Success Criteria in `docs/spec/saintly-v1.md` verified and passing
+- [x] Ready for user review and Stage 2 production launch

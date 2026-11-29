@@ -94,7 +94,7 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 ### Milestone 5: Offline PWA, End-to-End Verification & Launch Readiness
 - [x] Task 16: Serwist PWA Manifest, Auth-Guarded HTML/RSC Caches & Authenticated `IndexedDB` Offline Sync/Queue
 - [x] Task 17: Playwright End-to-End Suite (Auth Gate + OG, 6-Digit OTP, Reader/Novena, Desktop+Mobile Admin, Sign-Out Purge)
-- [ ] Task 18: WCAG AA Contrast & Ergonomics Audit, Production Build & Deployment/DNS Runbook
+- [x] Task 18: WCAG AA Contrast & Ergonomics Audit, Production Build & Deployment/DNS Runbook
 
 **Checkpoint 5 — Complete:** Full unit, RLS integration, and Playwright E2E suites pass; Lighthouse/contrast/LCP targets verified; deployment runbook ready for Stage 2 custom domain setup.
 
