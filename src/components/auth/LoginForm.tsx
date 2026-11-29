@@ -248,7 +248,7 @@ export function LoginForm({ nextPath = '/', compact = false, initialError = null
           className="rounded-2xl border px-4 py-3 text-sm font-medium"
           style={{
             background: 'var(--gold-soft)',
-            borderColor: 'var(--gold)',
+            borderColor: 'var(--gold-ui)',
             color: 'var(--ink)',
           }}
         >

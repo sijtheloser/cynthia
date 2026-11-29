@@ -5,6 +5,8 @@ import { TabBar } from '@/components/reader/TabBar';
 import { getCurrentUser } from '@/lib/auth/guards';
 import { toggleFavouriteAction, toggleNovenaDayAction } from '@/lib/saints/user-actions';
 
+const READER_SCALES = [0.9, 1, 1.15, 1.3] as const;
+
 export default async function ReaderLayout({
   children,
 }: Readonly<{
@@ -30,6 +32,12 @@ export default async function ReaderLayout({
   const rawTheme = profileResult.data?.theme_pref;
   const themePref: ThemePreference = rawTheme === 'light' || rawTheme === 'dark' ? rawTheme : 'system';
   const favouriteCount = favouriteCountResult.count ?? 0;
+  const scale = READER_SCALES[readerStep] ?? 1;
+  const prePaintScript = `(function(){try{var r=document.documentElement;r.style.setProperty('--reader-scale','${scale}');${
+    themePref === 'system'
+      ? "r.removeAttribute('data-theme');var d=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;"
+      : `r.setAttribute('data-theme','${themePref}');var d=${themePref === 'dark' ? 'true' : 'false'};`
+  }var m=document.querySelector('meta[name="theme-color"]:not([media])');if(!m){m=document.createElement('meta');m.name='theme-color';document.head.appendChild(m);}m.content=d?'#081830':'#f5f8fc';}catch(e){}})();`;
 
   return (
     <OfflineSyncProvider
@@ -38,6 +46,7 @@ export default async function ReaderLayout({
       replayNovenaDay={toggleNovenaDayAction}
     >
       <div className="app-shell">
+        <script dangerouslySetInnerHTML={{ __html: prePaintScript }} />
         <ReaderPrefsSync userId={user.id} readerStep={readerStep} themePref={themePref} />
         {children}
         <TabBar favouriteCount={favouriteCount} />

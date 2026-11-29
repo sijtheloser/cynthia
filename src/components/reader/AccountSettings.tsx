@@ -128,7 +128,7 @@ export function AccountSettings({
         <div
           role="alert"
           className="rounded-2xl border px-4 py-3 text-sm font-medium"
-          style={{ background: 'var(--gold-soft)', borderColor: 'var(--gold)', color: 'var(--ink)' }}
+          style={{ background: 'var(--gold-soft)', borderColor: 'var(--gold-ui)', color: 'var(--ink)' }}
         >
           {errorMessage}
         </div>

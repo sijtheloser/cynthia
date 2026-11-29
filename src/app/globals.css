@@ -119,7 +119,7 @@ body {
 }
 
 :focus-visible {
-  outline: 3px solid var(--gold);
+  outline: 3px solid var(--gold-ui);
   outline-offset: 3px;
   border-radius: 8px;
 }
