@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
-import { SignInGate } from '@/components/reader/SignInGate';
+import { LandingPage } from '@/components/reader/LandingPage';
 import { getCurrentUser } from '@/lib/auth/guards';
 import { safeNextPath } from '@/lib/auth/safe-next-path';
 import { formatFeastLabel, getSaintTeaser, stripSaintHonorific } from '@/lib/saints/format';
@@ -63,7 +63,7 @@ export default async function TodayPage({ searchParams }: TodayPageProps) {
 
   if (!user) {
     const nextPath = safeNextPath(parsedPreviewDate && rawDate ? `/?date=${rawDate.trim()}` : '/');
-    return <SignInGate nextPath={nextPath} />;
+    return <LandingPage nextPath={nextPath} />;
   }
 
   const cookieStore = await cookies();

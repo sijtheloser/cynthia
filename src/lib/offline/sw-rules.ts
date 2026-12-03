@@ -5,7 +5,7 @@ export const RSC_CACHE_NAME = 'saintly-pages-rsc';
 export const PORTRAIT_CACHE_NAME = 'saintly-portraits';
 export const STATIC_CACHE_NAME = 'saintly-static-assets';
 
-const NEVER_CACHED_PREFIXES = ['/admin', '/account', '/login', '/auth', '/api'] as const;
+const NEVER_CACHED_PREFIXES = ['/admin', '/account', '/login', '/register', '/forgot-password', '/auth', '/api'] as const;
 
 export function normalizeSwPathname(pathname: string): string {
   if (!pathname) return '/';

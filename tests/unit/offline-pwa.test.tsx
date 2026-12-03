@@ -483,6 +483,10 @@ describe('Service Worker Cache Rules & Auth Guard', () => {
     expect(isNeverCachedPath('/admin/saints/123')).toBe(true);
     expect(isNeverCachedPath('/account/')).toBe(true);
     expect(isNeverCachedPath('/login')).toBe(true);
+    expect(isNeverCachedPath('/register')).toBe(true);
+    expect(isNeverCachedPath('/register/verify')).toBe(true);
+    expect(isNeverCachedPath('/forgot-password')).toBe(true);
+    expect(isNeverCachedPath('/forgot-password/reset')).toBe(true);
     expect(isNeverCachedPath('/auth/callback')).toBe(true);
     expect(isNeverCachedPath('/api/offline-pack')).toBe(true);
     expect(isNeverCachedPath('/saints/joseph')).toBe(false);
@@ -495,6 +499,8 @@ describe('Service Worker Cache Rules & Auth Guard', () => {
     expect(isReaderCacheablePath('/admin')).toBe(false);
     expect(isReaderCacheablePath('/account')).toBe(false);
     expect(isReaderCacheablePath('/login')).toBe(false);
+    expect(isReaderCacheablePath('/register')).toBe(false);
+    expect(isReaderCacheablePath('/forgot-password')).toBe(false);
     expect(isReaderCacheablePath('/offline')).toBe(false);
 
     expect(HTML_CACHE_NAME).toBe('saintly-pages-html');
