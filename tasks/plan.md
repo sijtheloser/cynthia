@@ -12,7 +12,7 @@ Build **SAINTLY**, a mobile-first Catholic devotional Progressive Web App (PWA) 
 
 - **Marian WCAG AA Design System:** Royal blue (`#0a2a59`), Heavenly gold (`#d6a644` decorative/dark CTA, `#8a6314` light-surface text, `#9e7118` light-surface UI graphics), White (`#ffffff`) cards on Soft-blue tint (`#f5f8fc`), plus Midnight Navy dark mode (`#081830` / `#0f2444`) and bundled self-hosted `EB Garamond` scaling across both prayer texts and saint biographies.
 - **Timezone-Consistent SSR (`saintly_tz`):** Client-synced IANA timezone cookie allows Next.js SSR to render the reader's exact local Saint of the Day, local date, and Morning/Afternoon/Evening Daily Prayer shortcut on initial HTML render without hydration mismatch or LCP/CLS shifts.
-- **Frictionless Passwordless Auth + Turnstile:** In-screen **6-digit Email OTP** as the primary email flow (preventing PKCE cookie splits in iOS standalone PWAs and WhatsApp/Messenger WebViews) + **Continue with Google** (with embedded WebView guidance), backed by Cloudflare Turnstile inside Supabase Auth (`auth.captcha`) and server-only `INITIAL_ADMIN_EMAILS` bootstrap on verified login.
+- **Verified Email + Password Auth + Landing Page + Personalization (Milestone 6):** Signed-out `/` renders a responsive `960px` overview **Landing Page** with **Create Account** (`/register`) and **Sign In** (`/login`) CTAs, while shared deep links (`/saints/[slug]`, `/prayers/[slug]`) preserve `< 200 KB` WhatsApp OG previews and show a saint/prayer preview overview gate. Auth is strictly **Email + Password** (Google OAuth removed): `/register` runs a 3-step guided flow (First/Last Name & Email -> 6-digit email verification code -> live 4-rule Password checklist), `/login` verifies Cloudflare Turnstile server-side (`siteverify`) and checks `profiles` by `lower(email)` first (routing unregistered or unfinished accounts straight to `/register?email=...`), `/forgot-password` recovers via 6-digit code, and `profiles.first_name` / `last_name` personalize Today's greeting, the top-right Account initials badge, and `/account` (with editable Name and collapsible Change Password).
 - **Universal HTTP 200 Sign-In Gate + `< 200 KB` JPEG OG Cards:** Middleware never 307-redirects shareable reader routes so WhatsApp/iMessage crawlers always receive rich OG metadata via narrow `SECURITY DEFINER` RPCs (`get_saint_og_preview`, `get_prayer_og_preview`) while unauthenticated browsers see a gated `no-store` Sign-In Gate with zero leaked content. Node.js `/api/og/saint/[slug]` uses static `.ttf` fonts + `sharp` JPEG compression under WhatsApp's size cap.
 - **Atomic CMS & EXIF-Stripped Immutable Portraits:** Admin portrait uploads normalize `HEIC/JPEG/PNG/WebP` via `sharp` into EXIF-stripped `<uuid>.jpg` files with dark-clamped tint extraction and no `anon` bucket listing. Multi-table saint saves run atomically via `public.admin_save_saint` RPC with draft-tolerant validation and locked published slugs.
 - **Auth-Guarded Offline PWA:** Serwist splits HTML vs `RSC: 1` caches, refuses to cache unauthenticated Sign-In Gates (`X-Saintly-Auth: authenticated` guard), keeps `/admin/**`, `/account`, `/login`, `/auth/**` strictly `NetworkOnly`, syncs an authenticated `IndexedDB` offline bundle/queue, and purges all user caches/storage cleanly on Sign Out.
@@ -55,7 +55,18 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
         ▼
   Accessibility / Perf Polish + Production Build + Launch Runbook (18)
         │
-        ▼ [Checkpoint 5: Complete]
+        ▼ [Checkpoint 5: v1 Baseline Complete]
+  Profiles Name/Password Migration + Auth Schemas + Turnstile Verify + Seed/RLS (19)
+        ├── Responsive 960px Landing Page + Shared Preview Gate + SW NetworkOnly (20)
+        └── 3-Step /register Flow + Live 4-Rule PasswordChecklist + Admin Bootstrap (21)
+              │
+              ▼
+        Existence-Aware /login + 3-Step /forgot-password Recovery (22)
+              │
+              ▼
+        First/Last Name Greeting, Initials Badge, /account Name & Change Password + E2E (23)
+              │
+              ▼ [Checkpoint 6: Complete]
 ```
 
 ## Task List
@@ -96,13 +107,23 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 - [x] Task 17: Playwright End-to-End Suite (Auth Gate + OG, 6-Digit OTP, Reader/Novena, Desktop+Mobile Admin, Sign-Out Purge)
 - [x] Task 18: WCAG AA Contrast & Ergonomics Audit, Production Build & Deployment/DNS Runbook
 
-**Checkpoint 5 — Complete:** Full unit, RLS integration, and Playwright E2E suites pass; Lighthouse/contrast/LCP targets verified; deployment runbook ready for Stage 2 custom domain setup.
+**Checkpoint 5 — v1 Baseline Complete:** Full unit, RLS integration, and Playwright E2E suites pass; contrast/ergonomics targets verified; deployment runbook ready.
+
+### Milestone 6: Overview Landing Page, Verified Email + Password Auth & Name Personalization
+- [ ] Task 19: Profile Name/Password Schema Migration, Auth Validation/Turnstile Helpers, Seed & RLS Tests
+- [ ] Task 20: Responsive Overview Landing Page (`/`) & Refactored Shared-Link Preview Gate
+- [ ] Task 21: 3-Step Guided Registration (`/register`) with Email OTP Verification & Live `PasswordChecklist`
+- [ ] Task 22: Existence-Aware Email + Password Login (`/login`) & 6-Digit Forgot Password (`/forgot-password`)
+- [ ] Task 23: Personalized Greeting, Initials Avatar Badge, `/account` Name & Change Password Editing, and Full E2E Suite
+
+**Checkpoint 6 — Complete:** Responsive `/` Landing Page, shared-link WhatsApp OG + preview gate, 3-step verified `/register`, existence-aware `/login` + `/forgot-password`, First/Last Name personalization + `/account` Change Password, and all unit, RLS, E2E, contrast, and production build checks pass 100%.
 
 ## Parallelization Opportunities
 
-- **Must be sequential:** Tasks 1 -> 2 -> 3 (foundation & schema), Tasks 4 -> 5 (auth clients before login/gate), and Tasks 16 -> 17 -> 18 (offline SW before full E2E).
+- **Must be sequential:** Tasks 1 -> 2 -> 3 (foundation & schema), Tasks 4 -> 5 (auth clients before login/gate), Tasks 16 -> 17 -> 18 (offline SW before full E2E), and Tasks 19 -> (20 ║ 21) -> 22 -> 23 (Milestone 6 schema & shared helpers before UI/actions; `PasswordChecklist` from Task 21 reused in Task 22 & Task 23).
 - **Safe to parallelize after Checkpoint 2:** Tasks 6 (Seed/RLS tests) and 7 (`/account`), plus Tasks 8, 9, 10, and 12 once Task 4/5 contracts are locked.
 - **Safe to parallelize after Checkpoint 3:** Task 15 (Daily Prayers Admin) can proceed alongside Task 14 once Task 13 (Admin Shell) lands.
+- **Safe to parallelize in Milestone 6:** **Task 20 (Landing Page & Preview Gate)** and **Task 21 (3-Step `/register` & `PasswordChecklist`)** touch strictly disjoint files once Task 19 lands, and can be executed concurrently by 2 dedicated `self` agents.
 
 ## Risks and Mitigations
 
@@ -111,5 +132,7 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 | Windows Node v26 native binary issues (`sharp`, `playwright`, `supabase`) | High | Validate `npm install`, `sharp`, and `npm run build` early in Milestone 1/2 before building downstream pipelines. |
 | Docker daemon/config permission errors blocking local Supabase | High | Notice `C:\Users\Kento\.docker\config.json: Access is denied` in initial env check; resolve/verify Docker & `npx supabase start` at Checkpoint 2 before relying on local RLS tests. |
 | Offline SW serving gated content after Sign Out on shared family devices | High | Enforce `X-Saintly-Auth: authenticated` header check before caching + mandatory `CacheStorage`/`IndexedDB`/`localStorage` wipe on `SIGNED_OUT`, covered by E2E test in Task 17. |
+| Email enumeration on existence-aware `/login` and `/register` Step 1 | High | Require server-side Cloudflare Turnstile (`siteverify` via `TURNSTILE_SECRET_KEY`) before querying `profiles` by `lower(email)` using indexed `service_role` lookup, plus Supabase Auth rate limits. |
+| Unfinished registration accounts (verified email in Step 2, abandoned before Step 3 password) | Med | Track `password_configured boolean not null default false` protected by `guard_profile_update()` so `/login` routes unfinished accounts cleanly to `/register` Step 1/3 instead of failing silently. |
 | WhatsApp rejecting oversized PNG OG previews or Satori crashing on WebP | Med | Normalize all portraits to `.jpg` at upload and compress `ImageResponse` via `sharp` to `< 200 KB` JPEG. |
 | Next.js `RSC: 1` vs `text/html` cache key collisions offline | Med | Explicit cache-key differentiation in Serwist SW plus authenticated `/api/offline-pack` `IndexedDB` fallback. |

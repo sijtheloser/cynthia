@@ -348,3 +348,101 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Checkpoint 5: Complete
 - [x] All 18 tasks and all 6 Success Criteria in `docs/spec/saintly-v1.md` verified and passing
 - [x] Ready for user review and Stage 2 production launch
+
+---
+
+## Milestone 6: Overview Landing Page, Verified Email + Password Auth & Name Personalization
+
+### Task 19: Profile Name/Password Schema Migration, Auth Validation/Turnstile Helpers, Seed & RLS Tests
+**Description:** Author additive SQL migration `supabase/migrations/20261130000001_auth_names_and_password_state.sql` adding `first_name`, `last_name`, `password_configured`, and `profiles_email_lower_idx` to `public.profiles`, updating `handle_new_user()`/`handle_user_email_sync()`, and extending `guard_profile_update()` (`SECURITY INVOKER`) to protect `password_configured` alongside `role` and `email`. Update TypeScript DB types, add shared `src/lib/auth/password-schemas.ts` (4-rule password checklist helper, `First/Last Name` Zod schemas, `getUserInitials`, and server-side Cloudflare Turnstile `siteverify`), block `/register` & `/forgot-password` in `safeNextPath`, update local-only demo seeding in `scripts/seed.ts` (names + local dev password `SaintlyDemo123`), and expand `tests/integration/rls.test.ts` + unit tests.
+**Acceptance criteria:**
+- [ ] `20261130000001_auth_names_and_password_state.sql` applies cleanly via `npx supabase db push`, adds `first_name`, `last_name`, `password_configured`, and `profiles_email_lower_idx`, and `guard_profile_update()` rejects client tampering with `password_configured` while permitting `first_name`/`last_name` updates.
+- [ ] `src/lib/auth/password-schemas.ts` validates the 4-rule password checklist (`8+ chars`, uppercase, lowercase, number, match), trims/validates `firstName`/`lastName` (`1..60`), derives 1–2 letter initials cleanly, and verifies Cloudflare Turnstile tokens server-side (supporting local test secret `1x0000000000000000000000000000000AA`).
+- [ ] `safeNextPath` blocks `/register` and `/forgot-password` redirect loops; `scripts/seed.ts` configures local demo accounts (`admin@saintly.app`, `reader@saintly.app`) with First/Last Name, `password_configured = true`, and local password strictly on localhost URLs.
+**Verification:**
+- [ ] `npx supabase db push && npm run seed`
+- [ ] `npm test && npm run test:rls && npm run lint && npm run typecheck`
+**Dependencies:** Task 18
+**Files likely touched:**
+- `supabase/migrations/20261130000001_auth_names_and_password_state.sql`
+- `src/lib/supabase/database.types.ts`
+- `src/lib/auth/password-schemas.ts`
+- `src/lib/auth/safe-next-path.ts`
+- `scripts/seed.ts`
+- `tests/integration/rls.test.ts`
+**Estimated scope:** Medium
+
+### Task 20: Responsive Overview Landing Page (`/`) & Refactored Shared-Link Preview Gate
+**Description:** Build the responsive (`max-width: 960px` desktop/tablet hero + 2×2 pillars grid, single-column mobile) `LandingPage` component rendered on unauthenticated `/` with **Create Account** (`/register`) and **Sign In** (`/login`) CTAs, refactor `SignInGate` for unauthenticated shared deep links (`/saints/**`, `/prayers/**`, `/favourites`) into a calm preview + brief overview card linking to `/login?next=...` and `/register?next=...` (preserving HTTP `200`, `Cache-Control: private, no-store`, `X-Saintly-Auth: gate`, and `< 200 KB` WhatsApp OG metadata with zero leaked story content), and add `/register` & `/forgot-password` to `NetworkOnly` routes in `src/app/sw.ts`.
+**Acceptance criteria:**
+- [ ] Signed-out `/` renders the responsive `960px` Marian `LandingPage` highlighting all 4 pillars (*Saint of the Day, Daily Prayers, Saints Library, Nine-Day Novenas*) with `>= 44×44px` **Create Account** and **Sign In** CTAs and WCAG AA light/dark contrast.
+- [ ] Signed-out `/saints/francis` and `/prayers/the-angelus` continue returning HTTP `200`, `X-Saintly-Auth: gate`, valid OG metadata, zero biography/prayer payload, and links to `/login?next=...` & `/register?next=...`.
+- [ ] `src/app/sw.ts` treats `/register` and `/forgot-password` strictly as `NetworkOnly`.
+**Verification:**
+- [ ] `npm test && npm run lint && npm run typecheck`
+**Dependencies:** Task 19
+**Files likely touched:**
+- `src/components/reader/LandingPage.tsx`
+- `src/components/reader/SignInGate.tsx`
+- `src/app/(reader)/page.tsx`
+- `src/app/sw.ts`
+- `tests/unit/landing-and-gate.test.tsx`
+**Estimated scope:** Medium (5 files)
+
+### Task 21: 3-Step Guided Registration (`/register`) with Email OTP Verification & Live `PasswordChecklist`
+**Description:** Build reusable `PasswordChecklist` (4 live green-check rules + Confirm Password match + Show/Hide eye toggle) and the `/register` 3-step registration flow: **(1)** First Name, Last Name & Email (+ Turnstile; server checks `profiles` by `lower(email)` and prompts `/login?email=...` if already completed, otherwise sends 6-digit verification code via `signInWithOtp`), **(2)** in-screen 6-digit OTP verification (`verifyOtp`), and **(3)** Password + Confirm Password setup calling `completeRegistrationAction` (sets password via `service_role`, persists `first_name`, `last_name`, `display_name`, `password_configured = true`, runs `promoteVerifiedInitialAdmin`, and redirects to `safeNextPath`).
+**Acceptance criteria:**
+- [ ] Step 1 checks email existence behind server Turnstile `siteverify`: already-registered emails receive a friendly hint + 1-tap link to `/login?email=...`; new/unfinished emails receive a 6-digit verification code.
+- [ ] Step 2 verifies the 6-digit code in-screen without leaving the PWA/WebView before unlocking Step 3.
+- [ ] Step 3 enforces all 4 live password rules + match, sets the password and `first_name`/`last_name`/`password_configured = true`, auto-promotes `INITIAL_ADMIN_EMAILS`, and redirects cleanly to `safeNextPath`.
+**Verification:**
+- [ ] `npm test && npm run lint && npm run typecheck`
+**Dependencies:** Task 19 *(disjoint from Task 20 — safe to run in parallel with Task 20)*
+**Files likely touched:**
+- `src/components/auth/PasswordChecklist.tsx`
+- `src/app/(auth)/register/actions.ts`
+- `src/components/auth/RegisterForm.tsx`
+- `src/app/(auth)/register/page.tsx`
+- `tests/unit/register-flow.test.tsx`
+**Estimated scope:** Medium (5 files)
+
+### Task 22: Existence-Aware Email + Password Login (`/login`) & 6-Digit Forgot Password (`/forgot-password`)
+**Description:** Rework `/login` to strictly **Email + Password** (removing Google OAuth and passwordless login) backed by `loginWithPasswordAction` (server-side Turnstile `siteverify` -> checks `profiles` by `lower(email)` first: returns `ACCOUNT_NOT_FOUND` or `REGISTRATION_INCOMPLETE` with a friendly callout routing to `/register?email=...&next=...`, else verifies password via `signInWithPassword` and runs `promoteVerifiedInitialAdmin`). Build `/forgot-password` with a 3-step in-screen 6-digit email code reset flow reusing `PasswordChecklist`, and ensure `/auth/callback` routes `!password_configured` users to `/register`.
+**Acceptance criteria:**
+- [ ] Entering an unregistered email on `/login` returns a warm `"Create an account first"` prompt with a 1-tap link to `/register?email=<email>&next=<safeNext>`; unfinished accounts route cleanly to finish setup on `/register`.
+- [ ] Confirmed accounts validate password via `signInWithPassword`, showing `"Incorrect password. Please try again or reset your password."` on mismatch or signing straight in on match; zero Google OAuth buttons remain.
+- [ ] `/forgot-password` completes 3-step recovery (Email -> 6-digit code -> New 4-rule Password) in-screen and signs the user in cleanly.
+**Verification:**
+- [ ] `npm test && npm run lint && npm run typecheck`
+**Dependencies:** Tasks 19, 21
+**Files likely touched:**
+- `src/app/(auth)/login/actions.ts`
+- `src/components/auth/LoginForm.tsx`
+- `src/app/(auth)/login/page.tsx`
+- `src/app/(auth)/forgot-password/page.tsx`
+- `src/components/auth/ForgotPasswordForm.tsx`
+- `tests/unit/auth-and-login.test.tsx`
+**Estimated scope:** Medium
+
+### Task 23: Personalized Greeting, Initials Avatar Badge, `/account` Name & Change Password Editing, and Full E2E Suite
+**Description:** Personalize signed-in Today with `"Good morning, [FirstName]"` (time-of-day aware), introduce a reusable `>= 44×44px` `AccountAvatarLink` displaying user initials (`"MS"`, falling back to profile icon) across `/`, `/saints`, `/prayers`, and `/favourites`, add editable **First Name & Last Name** plus collapsible **Change Password** (verifying current password before updating) on `/account`, and update unit + Playwright E2E suites (`e2e/auth-and-og.spec.ts`, `e2e/helpers/e2e-fixtures.ts`) to exercise Landing Page -> 3-step `/register` -> personalized greeting -> Sign Out -> existence-aware `/login` -> `/forgot-password` -> `/account` updates.
+**Acceptance criteria:**
+- [ ] Authenticated `/` greets `"Good morning, [FirstName]"` (or afternoon/evening) and all 4 primary tab headers display the user's initials badge (`>= 44×44px`) linking to `/account`.
+- [ ] `/account` displays full name + email, allows saving updated First & Last Name (immediately refreshing greetings/initials), and allows changing password after confirming the current password using `PasswordChecklist`.
+- [ ] Full verification gate passes 100%: `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:rls`, `npm run test:e2e`, and production `npm run build` (including `tests/unit/contrast.test.ts` across new components).
+**Verification:**
+- [ ] `npm run lint && npm run typecheck && npm test && npm run test:rls && npm run test:e2e && npm run build`
+**Dependencies:** Tasks 20, 21, 22
+**Files likely touched:**
+- `src/components/reader/AccountAvatarLink.tsx`
+- `src/app/(reader)/layout.tsx`
+- `src/app/(reader)/page.tsx`
+- `src/app/(reader)/account/actions.ts`
+- `src/components/reader/AccountSettings.tsx`
+- `e2e/auth-and-og.spec.ts`
+**Estimated scope:** Medium
+
+### Checkpoint 6: Complete
+- [ ] All 23 tasks (Milestones 1–6) and all updated Success Criteria in `docs/spec/saintly-v1.md` verified and passing
+- [ ] Full unit, contrast, RLS integration, Playwright E2E, and production build green
+- [ ] Ready for final user review and Stage 2 launch
