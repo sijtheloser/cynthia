@@ -36,10 +36,13 @@ function isLocalSupabaseUrl(rawUrl: string | undefined): boolean {
   }
 }
 
+const LOCAL_DEMO_PASSWORD = 'SaintlyDemo123';
+
 async function ensureLocalDemoUser(
   admin: AdminClient,
   email: string,
-  displayName: string,
+  firstName: string,
+  lastName: string,
   role: 'admin' | 'user',
 ): Promise<string> {
   const { data: usersPage, error: listError } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
@@ -47,22 +50,45 @@ async function ensureLocalDemoUser(
     throw new Error(`Listing users failed while seeding ${email}: ${listError.message}`);
   }
 
+  const displayName = `${firstName} ${lastName}`;
+  const metadata = {
+    first_name: firstName,
+    last_name: lastName,
+    full_name: displayName,
+  };
+
   let userId = usersPage.users.find((u) => u.email?.toLowerCase() === email)?.id;
   if (!userId) {
     const { data: created, error: createError } = await admin.auth.admin.createUser({
       email,
+      password: LOCAL_DEMO_PASSWORD,
       email_confirm: true,
-      user_metadata: { full_name: displayName },
+      user_metadata: metadata,
     });
     if (createError || !created.user) {
       throw new Error(`Creating local demo user ${email} failed: ${createError?.message}`);
     }
     userId = created.user.id;
+  } else {
+    const { error: updateAuthError } = await admin.auth.admin.updateUserById(userId, {
+      password: LOCAL_DEMO_PASSWORD,
+      email_confirm: true,
+      user_metadata: metadata,
+    });
+    if (updateAuthError) {
+      throw new Error(`Updating local demo user ${email} failed: ${updateAuthError.message}`);
+    }
   }
 
   const { error: profileError } = await admin
     .from('profiles')
-    .update({ role, display_name: displayName })
+    .update({
+      role,
+      first_name: firstName,
+      last_name: lastName,
+      display_name: displayName,
+      password_configured: true,
+    })
     .eq('id', userId);
   if (profileError) {
     throw new Error(`Updating demo profile for ${email} failed: ${profileError.message}`);
@@ -72,8 +98,8 @@ async function ensureLocalDemoUser(
 }
 
 async function seedLocalDummyAccounts(admin: AdminClient): Promise<void> {
-  const adminId = await ensureLocalDemoUser(admin, 'admin@saintly.app', 'Curator Admin (Demo)', 'admin');
-  const readerId = await ensureLocalDemoUser(admin, 'reader@saintly.app', 'Family Reader (Demo)', 'user');
+  const adminId = await ensureLocalDemoUser(admin, 'admin@saintly.app', 'Maria', 'Santos', 'admin');
+  const readerId = await ensureLocalDemoUser(admin, 'reader@saintly.app', 'Joseph', 'Tan', 'user');
 
   const { data: saintRows, error: saintLookupError } = await admin
     .from('saints')
@@ -121,7 +147,9 @@ async function seedLocalDummyAccounts(admin: AdminClient): Promise<void> {
     }
   }
 
-  console.log('Local dummy accounts ready: admin@saintly.app (admin), reader@saintly.app (user)');
+  console.log(
+    'Local demo accounts ready: admin@saintly.app (Maria Santos, admin), reader@saintly.app (Joseph Tan, user) — password configured for local dev only.',
+  );
 }
 
 async function main() {

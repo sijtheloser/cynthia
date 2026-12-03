@@ -18,8 +18,11 @@ export type Database = {
         Row: {
           id: string;
           email: string;
+          first_name: string;
+          last_name: string;
           display_name: string | null;
           role: 'user' | 'admin';
+          password_configured: boolean;
           reader_step: number;
           theme_pref: 'system' | 'light' | 'dark';
           created_at: string;
@@ -28,8 +31,11 @@ export type Database = {
         Insert: {
           id: string;
           email: string;
+          first_name?: string;
+          last_name?: string;
           display_name?: string | null;
           role?: 'user' | 'admin';
+          password_configured?: boolean;
           reader_step?: number;
           theme_pref?: 'system' | 'light' | 'dark';
           created_at?: string;
@@ -38,8 +44,11 @@ export type Database = {
         Update: {
           id?: string;
           email?: string;
+          first_name?: string;
+          last_name?: string;
           display_name?: string | null;
           role?: 'user' | 'admin';
+          password_configured?: boolean;
           reader_step?: number;
           theme_pref?: 'system' | 'light' | 'dark';
           created_at?: string;

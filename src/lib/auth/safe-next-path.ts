@@ -1,4 +1,5 @@
-const BLOCKED_AUTH_PATHS = new Set(['/login', '/auth/callback']);
+const BLOCKED_AUTH_PATHS = new Set(['/login', '/register', '/forgot-password', '/auth/callback']);
+const BLOCKED_AUTH_PREFIXES = ['/auth/', '/login/', '/register/', '/forgot-password/'];
 
 function hasControlChars(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
@@ -27,7 +28,11 @@ export function safeNextPath(raw: string | null | undefined, fallback = '/'): st
     if (parsed.origin !== 'https://saintly.local') {
       return fallback;
     }
-    if (BLOCKED_AUTH_PATHS.has(parsed.pathname) || parsed.pathname.startsWith('/auth/')) {
+    const normalizedPath = parsed.pathname.toLowerCase();
+    if (
+      BLOCKED_AUTH_PATHS.has(normalizedPath) ||
+      BLOCKED_AUTH_PREFIXES.some((prefix) => normalizedPath.startsWith(prefix))
+    ) {
       return fallback;
     }
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;

@@ -160,6 +160,12 @@ describe('safeNextPath open-redirect guard', () => {
     expect(safeNextPath('https://evil.com')).toBe('/');
     expect(safeNextPath('/\n/evil.com')).toBe('/');
     expect(safeNextPath('/login?next=/admin')).toBe('/');
+    expect(safeNextPath('/login/step-2')).toBe('/');
+    expect(safeNextPath('/register')).toBe('/');
+    expect(safeNextPath('/register?email=test@example.com')).toBe('/');
+    expect(safeNextPath('/register/verify')).toBe('/');
+    expect(safeNextPath('/forgot-password')).toBe('/');
+    expect(safeNextPath('/forgot-password/reset')).toBe('/');
     expect(safeNextPath('/auth/callback?code=123')).toBe('/');
   });
 });

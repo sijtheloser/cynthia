@@ -182,21 +182,52 @@ describe('Supabase PostgreSQL RLS & trigger security invariants', () => {
     expect(draftPreview ?? []).toHaveLength(0);
   });
 
-  it('prevents non-admin users from escalating profiles.role via guard_profile_update while allowing preference updates', async () => {
+  it('prevents non-admin users from escalating profiles.role or password_configured via guard_profile_update while allowing name and preference updates', async () => {
     const { data: userA } = await userAClient.auth.getUser();
-    const { error } = await userAClient
+    const userAId = userA.user!.id;
+
+    const { error: roleError } = await userAClient
       .from('profiles')
       .update({ role: 'admin' })
-      .eq('id', userA.user!.id);
+      .eq('id', userAId);
+    expect(roleError).not.toBeNull();
+    expect(roleError?.code).toBe('42501');
 
-    expect(error).not.toBeNull();
-    expect(error?.code).toBe('42501');
-
-    const { error: prefError } = await userAClient
+    const { error: passwordFlagError } = await userAClient
       .from('profiles')
-      .update({ reader_step: 2, theme_pref: 'dark' })
-      .eq('id', userA.user!.id);
-    expect(prefError).toBeNull();
+      .update({ password_configured: true })
+      .eq('id', userAId);
+    expect(passwordFlagError).not.toBeNull();
+    expect(passwordFlagError?.code).toBe('42501');
+
+    const { error: allowedError } = await userAClient
+      .from('profiles')
+      .update({
+        first_name: 'Maria',
+        last_name: 'Santos',
+        reader_step: 2,
+        theme_pref: 'dark',
+      })
+      .eq('id', userAId);
+    expect(allowedError).toBeNull();
+
+    const { error: servicePasswordFlagError } = await serviceClient
+      .from('profiles')
+      .update({ password_configured: true })
+      .eq('id', userAId);
+    expect(servicePasswordFlagError).toBeNull();
+
+    const { data: updatedProfile, error: readUpdatedError } = await serviceClient
+      .from('profiles')
+      .select('first_name, last_name, password_configured')
+      .eq('id', userAId)
+      .single();
+    expect(readUpdatedError).toBeNull();
+    expect(updatedProfile).toEqual({
+      first_name: 'Maria',
+      last_name: 'Santos',
+      password_configured: true,
+    });
   });
 
   it('prevents regular users from mutating saints or saving draft UUIDs and isolates private novena intentions', async () => {
@@ -293,6 +324,10 @@ describe('Supabase PostgreSQL RLS & trigger security invariants', () => {
       options: {
         shouldCreateUser: true,
         captchaToken: 'XXXX.DUMMY.TOKEN.XXXX',
+        data: {
+          first_name: 'Clara',
+          last_name: 'Assisi',
+        },
       },
     });
     expect(otpSendError).toBeNull();
@@ -355,12 +390,16 @@ describe('Supabase PostgreSQL RLS & trigger security invariants', () => {
 
     const { data: profile, error: profileError } = await serviceClient
       .from('profiles')
-      .select('email, role')
+      .select('email, role, first_name, last_name, display_name, password_configured')
       .eq('id', verifyData.user!.id)
       .single();
 
     expect(profileError).toBeNull();
     expect(profile?.email).toBe(otpEmail);
     expect(profile?.role).toBe('user');
+    expect(profile?.first_name).toBe('Clara');
+    expect(profile?.last_name).toBe('Assisi');
+    expect(profile?.display_name).toBe('Clara Assisi');
+    expect(profile?.password_configured).toBe(false);
   });
 });
