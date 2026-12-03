@@ -110,7 +110,7 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 **Checkpoint 5 — v1 Baseline Complete:** Full unit, RLS integration, and Playwright E2E suites pass; contrast/ergonomics targets verified; deployment runbook ready.
 
 ### Milestone 6: Overview Landing Page, Verified Email + Password Auth & Name Personalization
-- [ ] Task 19: Profile Name/Password Schema Migration, Auth Validation/Turnstile Helpers, Seed & RLS Tests
+- [x] Task 19: Profile Name/Password Schema Migration, Auth Validation/Turnstile Helpers, Seed & RLS Tests
 - [ ] Task 20: Responsive Overview Landing Page (`/`) & Refactored Shared-Link Preview Gate
 - [ ] Task 21: 3-Step Guided Registration (`/register`) with Email OTP Verification & Live `PasswordChecklist`
 - [ ] Task 22: Existence-Aware Email + Password Login (`/login`) & 6-Digit Forgot Password (`/forgot-password`)
@@ -123,7 +123,7 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 - **Must be sequential:** Tasks 1 -> 2 -> 3 (foundation & schema), Tasks 4 -> 5 (auth clients before login/gate), Tasks 16 -> 17 -> 18 (offline SW before full E2E), and Tasks 19 -> (20 ║ 21) -> 22 -> 23 (Milestone 6 schema & shared helpers before UI/actions; `PasswordChecklist` from Task 21 reused in Task 22 & Task 23).
 - **Safe to parallelize after Checkpoint 2:** Tasks 6 (Seed/RLS tests) and 7 (`/account`), plus Tasks 8, 9, 10, and 12 once Task 4/5 contracts are locked.
 - **Safe to parallelize after Checkpoint 3:** Task 15 (Daily Prayers Admin) can proceed alongside Task 14 once Task 13 (Admin Shell) lands.
-- **Safe to parallelize in Milestone 6:** **Task 20 (Landing Page & Preview Gate)** and **Task 21 (3-Step `/register` & `PasswordChecklist`)** touch strictly disjoint files once Task 19 lands, and can be executed concurrently by 2 dedicated `self` agents.
+- **Safe to parallelize in Milestone 6:** **Task 20 (Landing Page & Preview Gate)** and **Task 21 (3-Step `/register` & `PasswordChecklist`)** touch strictly disjoint files once Task 19 lands, and can be executed concurrently via **`/swarm`** with 2 dedicated workers (`workspace: "share"`).
 
 ## Risks and Mitigations
 

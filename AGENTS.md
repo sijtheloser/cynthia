@@ -116,32 +116,36 @@ export async function toggleFavouriteAction(
 
 ---
 
-## 4. Multi-Agent Orchestration & Task Assignment
+## 4. Multi-Agent Orchestration & Task Assignment (`/swarm`)
 
-When executing work tracked in `tasks/plan.md` and `tasks/todo.md`, the primary agent acts as the **Orchestrator** — evaluating dependencies and file scopes, dispatching subagents, integrating outputs, running full verification, and managing user review gates.
+When executing work tracked in `tasks/plan.md` and `tasks/todo.md`, use **`/swarm`** as the standard multi-agent execution workflow (activated when the user invokes `/swarm` or a swarm session is active; never start a swarm unprompted — fall back to `invoke_subagent` only when running outside `/swarm`). The primary agent acts as the **Swarm Coordinator** — evaluating dependencies and file scopes, naming the swarm, spawning dedicated swarm workers on the shared message board, landing/merging their changes into the coordinator working copy, running full verification, and managing user review gates.
 
-### Assignment & Concurrency Rules
-1. **Default — 1 Agent per Task:** Assign **1 dedicated agent per task** by default, providing a self-contained brief with acceptance criteria, relevant `docs/spec/saintly-v1.md` references, and explicit file ownership.
-2. **Intra-Task Parallelism (Multiple Agents Within 1 Task):**
-   - **Independent sub-tasks -> Multiple agents:** When a single task decomposes into independent sub-tasks that touch strictly disjoint files and do not depend on each other's outputs, the orchestrator may assign **multiple agents in parallel within that single task** (1 agent per independent sub-task) and integrate their results.
-   - **Sequential sub-tasks exception -> Single agent only:** If a task's sub-tasks have sequential dependencies — where the first sub-task must finish before the next sub-task can proceed (for example, Task 1 requires scaffolding config, schemas, or shared types before later sub-tasks in Task 1 consume them, or sub-tasks touch the same file) — **assign only 1 agent** to complete all sub-tasks of that task in order.
-3. **Inter-Task Scheduling (Across Tasks):**
-   - **Dependent tasks -> Block until prerequisite completes:** Check `Dependencies` in `tasks/todo.md`, the Dependency Graph in `tasks/plan.md`, and `Files likely touched` before dispatching. If **Task 2 depends on Task 1** (or touches overlapping files), **Task 2 must NOT be started or assigned** because Task 1 is not yet complete. Wait until Task 1 is finished and verified before assigning Task 2.
-   - **Independent tasks -> Assign agents concurrently:** Otherwise, if **Task 1 and Task 2 can be done at the same time** (all upstream prerequisites for both are satisfied, neither depends on the other, and their file sets are disjoint), **assign a dedicated agent to Task 1 and another dedicated agent to Task 2 concurrently**.
+### Assignment, Workspace & Concurrency Rules
+1. **Default — 1 Swarm Worker per Task:** Spawn **1 dedicated worker per task** (`swarm` `action: "add"`) with a self-contained public brief stating acceptance criteria, relevant `docs/spec/saintly-v1.md` references, explicit file ownership, and what done looks like.
+2. **Workspace Isolation (`share` vs `inherit`):**
+   - Give concurrent authors editing or building at the same time `workspace: "share"` so each worker operates in its own working copy of the repository without clobbering sibling edits.
+   - Keep read-only researchers and verifiers on the default `workspace: "inherit"`.
+   - Always land/merge each worker's verified edits into the coordinator's working copy **before** retiring finished workers with `swarm` `action: "kill"` (killing a worker permanently deletes its `share`/`branch` workspace).
+3. **Intra-Task Parallelism (Multiple Workers Within 1 Task):**
+   - **Independent sub-tasks -> Parallel `/swarm` workers:** When a single task decomposes into independent sub-tasks that touch strictly disjoint files and do not depend on each other's outputs, spawn **multiple `/swarm` workers in parallel** (`workspace: "share"`, 1 worker per independent sub-task) and integrate their results centrally.
+   - **Sequential sub-tasks exception -> Single worker only:** If a task's sub-tasks have sequential dependencies — where the first sub-task must finish before the next sub-task can proceed (for example, scaffolding config, schemas, or shared types before later sub-tasks consume them, or sub-tasks touching the same file) — **assign only 1 worker** to complete all sub-tasks of that task in order.
+4. **Inter-Task Scheduling (Across Tasks):**
+   - **Dependent tasks -> Block until prerequisite completes:** Check `Dependencies` in `tasks/todo.md`, the Dependency Graph in `tasks/plan.md`, and `Files likely touched` before spawning. If **Task 2 depends on Task 1** (or touches overlapping files), **Task 2 must NOT be started or assigned** until Task 1 is finished and verified.
+   - **Independent tasks -> Spawn `/swarm` workers concurrently:** Otherwise, if **Task 1 and Task 2 can be done at the same time** (all upstream prerequisites for both are satisfied, neither depends on the other, and their file sets are disjoint), **spawn 1 `/swarm` worker for Task 1 and 1 `/swarm` worker for Task 2 concurrently** (`workspace: "share"`).
 
 ```text
 Within 1 Task:
-  Sub-task 1a ──► Sub-task 1b (sequential)  =>  1 Agent only (runs 1a then 1b)
-  Sub-task 1a ║ Sub-task 1b   (independent) =>  Multiple Agents in parallel
+  Sub-task 1a ──► Sub-task 1b (sequential)  =>  1 Worker only (runs 1a then 1b)
+  Sub-task 1a ║ Sub-task 1b   (independent) =>  Parallel /swarm workers (workspace: "share")
 
 Across Tasks:
   Task 1 ──► Task 2 (Task 2 depends on Task 1) =>  Run Task 1 only; hold Task 2 until Task 1 completes
-  Task 1  ║  Task 2 (independent & disjoint)   =>  Assign 1 Agent to Task 1 + 1 Agent to Task 2 concurrently
+  Task 1  ║  Task 2 (independent & disjoint)   =>  Spawn /swarm worker for Task 1 + worker for Task 2 concurrently
 ```
 
 ### File Ownership & Central Integration
-- **Disjoint write scopes:** Never assign two concurrent agents to modify the same file. Reserve shared tracking and root config files (`tasks/plan.md`, `tasks/todo.md`, `handoff.md`, `package.json`, `tsconfig.json`) for central updates by the orchestrator after worker agents finish.
-- **Orchestrator verification gate:** Subagents run targeted checks on their slice and report back; the orchestrator runs the full verification suite (Section 2), updates `tasks/plan.md`, `tasks/todo.md`, and `handoff.md`, and presents a concise review summary per Section 5.
+- **Disjoint write scopes:** Never assign two concurrent workers to modify the same file. Reserve shared tracking and root config files (`tasks/plan.md`, `tasks/todo.md`, `handoff.md`, `package.json`, `tsconfig.json`) for central updates by the coordinator after workers finish and their changes are merged.
+- **Coordinator verification gate:** Workers run targeted checks on their slice and report back on the board; after merging, the coordinator runs the full verification suite (Section 2), updates `tasks/plan.md`, `tasks/todo.md`, and `handoff.md`, retires finished workers, and presents a concise review summary per Section 5.
 
 ---
 
@@ -164,7 +168,7 @@ Follow this 4-step lifecycle for every task/milestone:
 Whenever updating root `handoff.md` (after a task completes, at a milestone checkpoint, or upon commit), overwrite it cleanly with current facts (never append stale history) using these exact sections:
 1. **Read First (Required Documentation Before Any Work):**
    - Explicitly instruct the resuming agent to read, in order, before making any edits:
-     1. `AGENTS.md` — coding conventions, security invariants, subagent concurrency rules, verification commands, and commit/handoff protocol.
+     1. `AGENTS.md` — coding conventions, security invariants, `/swarm` concurrency rules, verification commands, and commit/handoff protocol.
      2. `tasks/plan.md` and `tasks/todo.md` — milestone dependency graph, checkpoints, and task acceptance criteria.
      3. Exact relevant section(s) of `docs/spec/saintly-v1.md` (by section number and heading, plus `docs/intent/saintly.md` if product scope applies) for the queued task(s).
      4. Exact existing pattern files in `src/` (1–3 paths) to mirror established conventions.
@@ -173,7 +177,7 @@ Whenever updating root `handoff.md` (after a task completes, at a milestone chec
 3. **Where & What to Work On Next:**
    - **Pending Review Action (if uncommitted):** Note any uncommitted changes awaiting user approval before new task execution begins.
    - **Next Unblocked Task(s) or Milestone Checkpoint:** Name the exact next task ID(s) and title(s) in `tasks/todo.md` (or the active Milestone Checkpoint, any manual browser/Mailpit checks, and the opening task(s) of the next milestone).
-   - **Orchestration & Disjoint File Ownership Plan:** Specify whether 1 sequential agent or multiple parallel subagents apply per Section 4, list exact files to create/modify per agent, and call out shared modules that must stay disjoint or be integrated centrally by the orchestrator.
+   - **Orchestration & Disjoint File Ownership Plan:** Specify whether 1 sequential worker or multiple parallel `/swarm` workers (`workspace: "share"`) apply per Section 4, list exact files to create/modify per worker, and call out shared modules that must stay disjoint or be integrated centrally by the coordinator.
    - **Key Acceptance Criteria, Verification & Watchouts:** Highlight critical invariants, required verification commands (including local Supabase/Docker needs), and codebase details to reuse.
 
 ---
@@ -182,7 +186,7 @@ Whenever updating root `handoff.md` (after a task completes, at a milestone chec
 
 ### Always Do
 - Validate every Server Action and API payload with `zod` and verify `supabase.auth.getUser()` on the server.
-- Enforce task/sub-task dependency order and disjoint file ownership whenever orchestrating subagents.
+- Enforce task/sub-task dependency order and disjoint file ownership whenever coordinating `/swarm` workers or subagents.
 - Maintain root `handoff.md` after every task, milestone checkpoint, and commit (always starting with mandatory "Read First" documentation links including `AGENTS.md`) instead of telling the user what to do next in chat.
 - Keep `tasks/plan.md`, `tasks/todo.md`, and `handoff.md` accurate as tasks and checkpoints complete.
 - Purge dynamic `CacheStorage`, `IndexedDB`, and user-scoped `localStorage` on Sign Out or user-ID change.

@@ -356,12 +356,12 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 19: Profile Name/Password Schema Migration, Auth Validation/Turnstile Helpers, Seed & RLS Tests
 **Description:** Author additive SQL migration `supabase/migrations/20261130000001_auth_names_and_password_state.sql` adding `first_name`, `last_name`, `password_configured`, and `profiles_email_lower_idx` to `public.profiles`, updating `handle_new_user()`/`handle_user_email_sync()`, and extending `guard_profile_update()` (`SECURITY INVOKER`) to protect `password_configured` alongside `role` and `email`. Update TypeScript DB types, add shared `src/lib/auth/password-schemas.ts` (4-rule password checklist helper, `First/Last Name` Zod schemas, `getUserInitials`, and server-side Cloudflare Turnstile `siteverify`), block `/register` & `/forgot-password` in `safeNextPath`, update local-only demo seeding in `scripts/seed.ts` (names + local dev password `SaintlyDemo123`), and expand `tests/integration/rls.test.ts` + unit tests.
 **Acceptance criteria:**
-- [ ] `20261130000001_auth_names_and_password_state.sql` applies cleanly via `npx supabase db push`, adds `first_name`, `last_name`, `password_configured`, and `profiles_email_lower_idx`, and `guard_profile_update()` rejects client tampering with `password_configured` while permitting `first_name`/`last_name` updates.
-- [ ] `src/lib/auth/password-schemas.ts` validates the 4-rule password checklist (`8+ chars`, uppercase, lowercase, number, match), trims/validates `firstName`/`lastName` (`1..60`), derives 1–2 letter initials cleanly, and verifies Cloudflare Turnstile tokens server-side (supporting local test secret `1x0000000000000000000000000000000AA`).
-- [ ] `safeNextPath` blocks `/register` and `/forgot-password` redirect loops; `scripts/seed.ts` configures local demo accounts (`admin@saintly.app`, `reader@saintly.app`) with First/Last Name, `password_configured = true`, and local password strictly on localhost URLs.
+- [x] `20261130000001_auth_names_and_password_state.sql` applies cleanly via `npx supabase db push`, adds `first_name`, `last_name`, `password_configured`, and `profiles_email_lower_idx`, and `guard_profile_update()` rejects client tampering with `password_configured` while permitting `first_name`/`last_name` updates.
+- [x] `src/lib/auth/password-schemas.ts` validates the 4-rule password checklist (`8+ chars`, uppercase, lowercase, number, match), trims/validates `firstName`/`lastName` (`1..60`), derives 1–2 letter initials cleanly, and verifies Cloudflare Turnstile tokens server-side (supporting local test secret `1x0000000000000000000000000000000AA`).
+- [x] `safeNextPath` blocks `/register` and `/forgot-password` redirect loops; `scripts/seed.ts` configures local demo accounts (`admin@saintly.app`, `reader@saintly.app`) with First/Last Name, `password_configured = true`, and local password strictly on localhost URLs.
 **Verification:**
-- [ ] `npx supabase db push && npm run seed`
-- [ ] `npm test && npm run test:rls && npm run lint && npm run typecheck`
+- [x] `npx supabase db push && npm run seed`
+- [x] `npm test && npm run test:rls && npm run lint && npm run typecheck`
 **Dependencies:** Task 18
 **Files likely touched:**
 - `supabase/migrations/20261130000001_auth_names_and_password_state.sql`
