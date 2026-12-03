@@ -112,7 +112,7 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 ### Milestone 6: Overview Landing Page, Verified Email + Password Auth & Name Personalization
 - [x] Task 19: Profile Name/Password Schema Migration, Auth Validation/Turnstile Helpers, Seed & RLS Tests
 - [x] Task 20: Responsive Overview Landing Page (`/`) & Refactored Shared-Link Preview Gate
-- [ ] Task 21: 3-Step Guided Registration (`/register`) with Email OTP Verification & Live `PasswordChecklist`
+- [x] Task 21: 3-Step Guided Registration (`/register`) with Email OTP Verification & Live `PasswordChecklist`
 - [ ] Task 22: Existence-Aware Email + Password Login (`/login`) & 6-Digit Forgot Password (`/forgot-password`)
 - [ ] Task 23: Personalized Greeting, Initials Avatar Badge, `/account` Name & Change Password Editing, and Full E2E Suite
 

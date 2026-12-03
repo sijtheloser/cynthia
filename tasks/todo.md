@@ -392,11 +392,11 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 21: 3-Step Guided Registration (`/register`) with Email OTP Verification & Live `PasswordChecklist`
 **Description:** Build reusable `PasswordChecklist` (4 live green-check rules + Confirm Password match + Show/Hide eye toggle) and the `/register` 3-step registration flow: **(1)** First Name, Last Name & Email (+ Turnstile; server checks `profiles` by `lower(email)` and prompts `/login?email=...` if already completed, otherwise sends 6-digit verification code via `signInWithOtp`), **(2)** in-screen 6-digit OTP verification (`verifyOtp`), and **(3)** Password + Confirm Password setup calling `completeRegistrationAction` (sets password via `service_role`, persists `first_name`, `last_name`, `display_name`, `password_configured = true`, runs `promoteVerifiedInitialAdmin`, and redirects to `safeNextPath`).
 **Acceptance criteria:**
-- [ ] Step 1 checks email existence behind server Turnstile `siteverify`: already-registered emails receive a friendly hint + 1-tap link to `/login?email=...`; new/unfinished emails receive a 6-digit verification code.
-- [ ] Step 2 verifies the 6-digit code in-screen without leaving the PWA/WebView before unlocking Step 3.
-- [ ] Step 3 enforces all 4 live password rules + match, sets the password and `first_name`/`last_name`/`password_configured = true`, auto-promotes `INITIAL_ADMIN_EMAILS`, and redirects cleanly to `safeNextPath`.
+- [x] Step 1 checks email existence behind server Turnstile `siteverify`: already-registered emails receive a friendly hint + 1-tap link to `/login?email=...`; new/unfinished emails receive a 6-digit verification code.
+- [x] Step 2 verifies the 6-digit code in-screen without leaving the PWA/WebView before unlocking Step 3.
+- [x] Step 3 enforces all 4 live password rules + match, sets the password and `first_name`/`last_name`/`password_configured = true`, auto-promotes `INITIAL_ADMIN_EMAILS`, and redirects cleanly to `safeNextPath`.
 **Verification:**
-- [ ] `npm test && npm run lint && npm run typecheck`
+- [x] `npm test && npm run lint && npm run typecheck`
 **Dependencies:** Task 19 *(disjoint from Task 20 — safe to run in parallel with Task 20)*
 **Files likely touched:**
 - `src/components/auth/PasswordChecklist.tsx`
