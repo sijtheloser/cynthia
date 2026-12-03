@@ -173,6 +173,7 @@ const COLOR_TOKEN_NAMES = [
   '--ink',
   '--ink-soft',
   '--muted',
+  '--ok',
   '--line',
 ] as const;
 
@@ -199,7 +200,7 @@ describe('WCAG 2.1 AA contrast tokens in src/app/globals.css', () => {
     for (const { label, tokens } of themes) {
       const surfaces = ['--bg', '--surface', '--surface-2'] as const;
 
-      for (const fg of ['--ink', '--ink-soft', '--muted'] as const) {
+      for (const fg of ['--ink', '--ink-soft', '--muted', '--ok'] as const) {
         for (const bg of surfaces) {
           const ratio = contrastRatioHex(tokens[fg], tokens[bg]);
           expect(ratio, `${label}: ${fg} (${tokens[fg]}) on ${bg} (${tokens[bg]})`).toBeGreaterThanOrEqual(4.5);
