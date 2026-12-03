@@ -375,11 +375,11 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 20: Responsive Overview Landing Page (`/`) & Refactored Shared-Link Preview Gate
 **Description:** Build the responsive (`max-width: 960px` desktop/tablet hero + 2×2 pillars grid, single-column mobile) `LandingPage` component rendered on unauthenticated `/` with **Create Account** (`/register`) and **Sign In** (`/login`) CTAs, refactor `SignInGate` for unauthenticated shared deep links (`/saints/**`, `/prayers/**`, `/favourites`) into a calm preview + brief overview card linking to `/login?next=...` and `/register?next=...` (preserving HTTP `200`, `Cache-Control: private, no-store`, `X-Saintly-Auth: gate`, and `< 200 KB` WhatsApp OG metadata with zero leaked story content), and add `/register` & `/forgot-password` to `NetworkOnly` routes in `src/app/sw.ts`.
 **Acceptance criteria:**
-- [ ] Signed-out `/` renders the responsive `960px` Marian `LandingPage` highlighting all 4 pillars (*Saint of the Day, Daily Prayers, Saints Library, Nine-Day Novenas*) with `>= 44×44px` **Create Account** and **Sign In** CTAs and WCAG AA light/dark contrast.
-- [ ] Signed-out `/saints/francis` and `/prayers/the-angelus` continue returning HTTP `200`, `X-Saintly-Auth: gate`, valid OG metadata, zero biography/prayer payload, and links to `/login?next=...` & `/register?next=...`.
-- [ ] `src/app/sw.ts` treats `/register` and `/forgot-password` strictly as `NetworkOnly`.
+- [x] Signed-out `/` renders the responsive `960px` Marian `LandingPage` highlighting all 4 pillars (*Saint of the Day, Daily Prayers, Saints Library, Nine-Day Novenas*) with `>= 44×44px` **Create Account** and **Sign In** CTAs and WCAG AA light/dark contrast.
+- [x] Signed-out `/saints/francis` and `/prayers/the-angelus` continue returning HTTP `200`, `X-Saintly-Auth: gate`, valid OG metadata, zero biography/prayer payload, and links to `/login?next=...` & `/register?next=...`.
+- [x] `src/app/sw.ts` treats `/register` and `/forgot-password` strictly as `NetworkOnly`.
 **Verification:**
-- [ ] `npm test && npm run lint && npm run typecheck`
+- [x] `npm test && npm run lint && npm run typecheck`
 **Dependencies:** Task 19
 **Files likely touched:**
 - `src/components/reader/LandingPage.tsx`
