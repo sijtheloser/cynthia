@@ -8,7 +8,7 @@ This runbook provides a step-by-step, zero-guesswork procedure for launching **S
 
 ## Overview & Stage 2 Architecture Topology
 
-SAINTLY runs on five managed services wired in strict order so TLS certificates, email deliverability, bot protection, OAuth callbacks, and Content Security Policy (CSP) origins align on the first deploy:
+SAINTLY runs on four managed services wired in strict order so TLS certificates, email deliverability, bot protection, and Content Security Policy (CSP) origins align on the first deploy:
 
 ```text
 Family Browser / iOS PWA / WhatsApp Crawler
@@ -16,18 +16,17 @@ Family Browser / iOS PWA / WhatsApp Crawler
         ▼
 Cloudflare Registrar & DNS (<domain>, www.<domain>)
   ├── DNS A / CNAME (grey cloud, DNS-only) ──► Vercel Production (Next.js App Router + Serwist PWA)
-  ├── Cloudflare Turnstile (Managed widget) ──► Verified by Supabase Auth (auth.captcha)
-  └── MX / SPF / DKIM / DMARC (mail.<domain>) ──► Resend SMTP ──► Family Primary Inboxes (6-digit OTP)
+  ├── Cloudflare Turnstile (Managed widget) ──► Verified by Vercel server actions (`siteverify`) + Supabase Auth (`auth.captcha`)
+  └── MX / SPF / DKIM / DMARC (mail.<domain>) ──► Resend SMTP ──► Family Primary Inboxes (6-digit verification & reset codes)
                                                                           │
 Vercel Production ◄───────────────────────────────────────────────────────┘
-  ├── Supabase Pro (Postgres + RLS + Auth + Storage `saint-portraits` CDN)
-  └── Google Cloud OAuth 2.0 (redirect URI -> https://<project-ref>.supabase.co/auth/v1/callback)
+  └── Supabase Pro (Postgres + RLS + Email/Password Auth + Storage `saint-portraits` CDN)
 ```
 
 ### Prerequisites Checklist
 
 - Git repository pushed to your private GitHub/GitLab/Bitbucket remote (clean `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build`).
-- Accounts ready on **Cloudflare**, **Resend**, **Supabase** (Pro plan, `$25/mo`), **Google Cloud Console**, and **Vercel**.
+- Accounts ready on **Cloudflare**, **Resend** (Free for small tests; Pro `$20/mo` recommended for 100–500 simultaneous launch-day sign-ups), **Supabase** (Pro plan, `$25/mo`), and **Vercel**.
 - Node.js 20+ and Supabase CLI (`npx supabase --version`) installed locally for one-time schema push and catalog seeding.
 
 ---
@@ -48,16 +47,16 @@ Vercel Production ◄───────────────────�
 
 ## Step 2: Cloudflare Turnstile Production Widget
 
-SAINTLY enforces Cloudflare Turnstile on the 6-digit Email OTP flow (`src/components/auth/LoginForm.tsx` -> Supabase `auth.captcha`) so bots cannot abuse `/auth/v1/otp` using the public Supabase anon key.
+SAINTLY enforces Cloudflare Turnstile on registration email verification, password login email checks, and password recovery (`src/components/auth/*` -> server-side Cloudflare `siteverify` + Supabase `auth.captcha`) so bots cannot enumerate accounts or abuse `/auth/v1/otp`.
 
 1. In the **Cloudflare Dashboard**, navigate to **Turnstile -> Add Widget**.
 2. Configure the widget:
    - **Widget name:** `SAINTLY Production`
-   - **Hostnames:** Add `<domain>` and `www.<domain>` (optionally add your `*.vercel.app` preview domain if you also test OTP on preview deployments).
+   - **Hostnames:** Add `<domain>` and `www.<domain>` (optionally add your `*.vercel.app` preview domain if you also test auth on preview deployments).
    - **Widget Mode:** **Managed** (invisible for normal human sessions, interactive fallback only when risk signals trigger).
 3. Save and copy both generated keys to a secure password manager:
    - **Site Key** -> used in Vercel as `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (replaces local dummy key `1x00000000000000000000AA`).
-   - **Secret Key** -> used in Supabase Auth Attack Protection as `TURNSTILE_SECRET_KEY` (replaces local dummy key `1x0000000000000000000000000000000AA`).
+   - **Secret Key** -> used in **both** Vercel (`TURNSTILE_SECRET_KEY`, server-only) and Supabase Auth Attack Protection (replaces local dummy key `1x0000000000000000000000000000000AA`).
 
 ---
 
@@ -102,7 +101,8 @@ npx supabase db push
 
    This applies all SQL migrations in `supabase/migrations/`:
    - `supabase/migrations/20261125000001_saintly_v1_schema.sql` (core tables, `profiles`, `saints`, `saint_prayers`, `saint_novenas`, `daily_prayers`, `user_favourites`, `user_novena_progress`, triggers, `admin_save_saint`, `get_saint_og_preview`, `get_prayer_og_preview`, RLS policies, and `saint-portraits` bucket)
-   - `supabase/migrations/20261127000001_fix_guard_profile_update.sql` (hardened `guard_profile_update()` trigger policy)
+   - `supabase/migrations/20261127000001_fix_guard_profile_update.sql` (hardened `SECURITY INVOKER` `guard_profile_update()` trigger)
+   - `supabase/migrations/20261130000001_auth_names_and_password_state.sql` (`first_name`, `last_name`, `password_configured`, case-insensitive `profiles_email_lower_idx`, and updated profile sync/guard triggers)
 
 3. **Verify Storage Bucket & RLS Security in Supabase Studio -> SQL Editor:**
 
@@ -126,7 +126,7 @@ Expected verification:
 
 ---
 
-## Step 5: Supabase Auth — Custom SMTP, 6-Digit OTP Templates, Turnstile & Google OAuth
+## Step 5: Supabase Auth — Custom SMTP, 6-Digit Verification Templates, Rate Limits & Turnstile
 
 ### 5.1 Custom SMTP (Resend)
 
@@ -142,22 +142,24 @@ In **Supabase Dashboard -> Project Settings -> Authentication -> SMTP Settings**
 | **Username** | `resend` |
 | **Password** | `<RESEND_API_KEY>` |
 
-### 5.2 URL Configuration
+### 5.2 URL Configuration & Rate Limits
 
 In **Authentication -> URL Configuration**:
 - **Site URL:** `https://<domain>`
 - **Additional Redirect URLs:**
   - `https://<domain>/auth/callback**`
-  - *(Optional if testing Google OAuth on preview deployments: `https://<your-preview-domain>.vercel.app/auth/callback**`)*
 
-### 5.3 Email Auth & 6-Digit OTP Templates
+In **Authentication -> Rate Limits**:
+- Supabase defaults Custom SMTP to `30` emails/hour. If inviting ~100–500 family/community members at launch, raise **Rate limit for sending emails** (e.g., `1000` / hour) and **Token verifications** (e.g., `1500` / hour) and pair with **Resend Pro** so launch-day sign-ups never hit Resend Free's `100/day` ceiling.
+
+### 5.3 Email Auth & 6-Digit Verification / Reset Templates
 
 In **Authentication -> Providers -> Email**:
-- Ensure **Enable Email provider** and **Confirm email** are enabled.
+- Ensure **Enable Email provider** and **Confirm email** are enabled (keep third-party social providers such as Google disabled — SAINTLY v1 uses Email + Password exclusively).
 - Set **Email OTP Length** to **`6`**, **Email OTP Expiration** to **`600`** seconds (10 minutes), and rate limit interval to **`30s`** (matching `supabase/config.toml`).
 
 In **Authentication -> Email Templates**, update **both** the **Confirm signup** and **Magic Link** templates:
-- **Subject:** `Your SAINTLY sign-in code`
+- **Subject:** `Your SAINTLY verification code` (or `Your SAINTLY sign-in code` matching `supabase/config.toml`)
 - **Body (paste exact HTML from [`supabase/templates/magic_link.html`](../supabase/templates/magic_link.html)):**
 
 ```html
@@ -186,7 +188,7 @@ In **Authentication -> Email Templates**, update **both** the **Confirm signup**
 </html>
 ```
 
-> Why both templates? First-time family members signing in with `signInWithOtp({ options: { shouldCreateUser: true } })` receive the **Confirm signup** template; returning family members receive **Magic Link**. Pasting the identical `{{ .Token }}` + `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email` template into both guarantees the 6-digit code always appears on every sign-in.
+> Why both templates? First-time family members verifying their email in `/register` Step 1 receive **Confirm signup**; returning users resetting their password in `/forgot-password` receive **Magic Link**. Pasting the identical `{{ .Token }}` template into both guarantees the 6-digit code always renders cleanly.
 
 ### 5.4 Attack Protection (Cloudflare Turnstile)
 
@@ -194,19 +196,6 @@ In **Authentication -> Attack Protection**:
 1. Enable **Enable Captcha protection**.
 2. Choose **Cloudflare Turnstile**.
 3. Paste the production **`TURNSTILE_SECRET_KEY`** created in Step 2 and save.
-
-### 5.5 Google Cloud OAuth 2.0 Provider
-
-1. In **Google Cloud Console -> APIs & Services -> OAuth consent screen**:
-   - Set **User Type** to **External**, App name **`SAINTLY`**, App domain **`https://<domain>`**, Authorized domains `<domain>` and `supabase.co`, and publish the consent screen to **In Production** (so any relative's Google account can sign in without a 100-tester cap).
-2. Go to **APIs & Services -> Credentials -> Create Credentials -> OAuth client ID**:
-   - **Application type:** **Web application**
-   - **Name:** `SAINTLY Production`
-   - **Authorized JavaScript origins:**
-     - `https://<domain>`
-   - **Authorized redirect URIs:**
-     - `https://<project-ref>.supabase.co/auth/v1/callback`
-3. Copy the **Client ID** and **Client Secret** into **Supabase Dashboard -> Authentication -> Providers -> Google**, toggle **Enable Sign in with Google**, and save.
 
 ---
 
@@ -221,9 +210,10 @@ In **Authentication -> Attack Protection**:
 | `NEXT_PUBLIC_APP_URL` | Public (Client + Server) | `https://<domain>` | Canonical base URL for Open Graph `og:url`, `og:image`, and metadata links |
 | `NEXT_PUBLIC_SUPABASE_URL` | Public (Client + Server) | `https://<project-ref>.supabase.co` | Supabase API/Storage URL; dynamically locked in `next.config.ts` `images.remotePatterns` and CSP |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public (Client + Server) | `eyJ...` (Supabase `anon` key) | Browser & SSR authenticated client (guarded by Postgres RLS) |
-| `SUPABASE_SERVICE_ROLE_KEY` | **Server-only Secret** | `eyJ...` (Supabase `service_role` key) | Admin bootstrap promotion (`INITIAL_ADMIN_EMAILS`) and self-service account deletion; **never** expose with `NEXT_PUBLIC_` |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Public (Client + Server) | `0x4AAA...` (Step 2 Site Key) | Renders the Cloudflare Turnstile widget on `/login` and inline Sign-In Gates |
-| `INITIAL_ADMIN_EMAILS` | **Server-only Secret** | `curator@example.com,owner@example.com` | Comma-separated verified emails idempotently promoted to `role = 'admin'` on sign-in |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Server-only Secret** | `eyJ...` (Supabase `service_role` key) | Email-existence lookup on `/login` & `/register`, password finalization, `INITIAL_ADMIN_EMAILS` promotion, and self-service account deletion; **never** expose with `NEXT_PUBLIC_` |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Public (Client + Server) | `0x4AAA...` (Step 2 Site Key) | Renders the Cloudflare Turnstile widget on `/register`, `/login`, and `/forgot-password` |
+| `TURNSTILE_SECRET_KEY` | **Server-only Secret** | `0x4AAA...` (Step 2 Secret Key) | Verifies Turnstile tokens server-side (`siteverify`) before email-existence checks on `/register`, `/login`, and `/forgot-password` |
+| `INITIAL_ADMIN_EMAILS` | **Server-only Secret** | `curator@example.com,owner@example.com` | Comma-separated verified emails idempotently promoted to `role = 'admin'` upon registration completion and sign-in |
 
 > **Automatic Security Lock (`next.config.ts`):** At build/runtime, `next.config.ts` automatically parses `NEXT_PUBLIC_SUPABASE_URL` to lock `images.remotePatterns` strictly to `/storage/v1/object/public/saint-portraits/**` and restricts Content-Security-Policy `connect-src`, `img-src`, `script-src`, and `frame-src` to `'self'`, your Supabase origin / `*.supabase.co`, and `https://challenges.cloudflare.com` (with `frame-ancestors 'none'`).
 >
@@ -268,12 +258,12 @@ Follow this walkthrough to onboard your aunt (or any additional family curator) 
 1. **Grant Curator Access via Vercel Environment Variables:**
    - Open **Vercel -> Project Settings -> Environment Variables -> `INITIAL_ADMIN_EMAILS`**.
    - Add your aunt's email address (comma-separated if multiple admins, case-insensitive) and **Redeploy** Production so server routes load the updated list.
-2. **First Sign-In (Automatic Admin Promotion):**
-   - Ask your aunt to visit `https://<domain>/login` on her laptop, iPad, or phone.
-   - She can sign in via **6-digit Email OTP** (recommended if opening from WhatsApp/Messenger or an iOS Home Screen icon) or **Continue with Google** (in Safari/Chrome).
-   - Once verified (`email_confirmed_at` set), `/api/auth/bootstrap-admin` (after OTP verification) or `/auth/callback` (after Google OAuth / direct email link) automatically and idempotently promotes her `profiles.role` from `'user'` to `'admin'`.
+2. **First Registration (Automatic Admin Promotion):**
+   - Ask your aunt to visit `https://<domain>` on her laptop, iPad, or phone and tap **Create Account** (`/register`).
+   - She completes the standard 3-step registration: **(1)** enters her First Name, Last Name, and Email, **(2)** enters the 6-digit verification code from her inbox, and **(3)** sets her password using the live 4-rule checklist.
+   - As soon as Step 3 finishes (and on any subsequent `/login`), `completeRegistrationAction` / `loginWithPasswordAction` automatically and idempotently promotes her verified `profiles.role` from `'user'` to `'admin'`.
 3. **Open the Curator Workspace:**
-   - Tap the top-right **Account** icon (`/account`) -> tap **Open Curator Admin** -> opens `/admin`.
+   - Tap the top-right **Account initials badge** (`/account`) -> tap **Open Curator Admin** -> opens `/admin`.
 4. **Curate & Review Seeded Prototype Content First:**
    - Per [`prototype/README.md`](../prototype/README.md), the 5 starter saints' biographies and daily novena reflections were drafted for the prototype and should be reviewed/edited by your aunt in `/admin/saints` before inviting the wider family list (prayers marked *Traditional* are long-standing texts).
 5. **Adding or Editing a Saint (`/admin/saints/new` or `/admin/saints/[id]`):**
@@ -301,9 +291,11 @@ Verify every item below before sharing `https://<domain>` with the family group 
 - [ ] Confirm `/api/og/saint/francis?format=card` returns **HTTP `401`** when unauthenticated, and returns a `1080x1350` PNG Quote Card when signed in.
 - [ ] Paste `https://<domain>/saints/francis` into a private WhatsApp chat to yourself and confirm the portrait, title, feast day, and teaser render cleanly.
 
-### 2. Primary Inbox 6-Digit Email OTP & Google OAuth
-- [ ] Test **6-digit Email OTP** to at least one Gmail inbox and one iCloud/Outlook inbox: confirm the email arrives from `SAINTLY <noreply@mail.<domain>>` in the **Primary** inbox (not Spam), shows the 6-digit code prominently, and completes sign-in directly inside the page (including inside the WhatsApp in-app browser).
-- [ ] Test **Continue with Google** in Safari/Chrome and verify redirect returns cleanly to the intended page.
+### 2. Landing Page, 3-Step Registration, Existence-Aware Login & Password Recovery
+- [ ] Visit `https://<domain>` signed out and confirm the responsive Marian overview **Landing Page** renders cleanly with **Create Account** (`/register`) and **Sign In** (`/login`) CTAs.
+- [ ] Complete `/register` to at least one Gmail inbox and one iCloud/Outlook inbox: confirm the 6-digit verification email arrives from `SAINTLY <noreply@mail.<domain>>` in the **Primary** inbox (not Spam), Step 3 live password checklist validates properly, and `/` greets `"Good morning, [FirstName]"` with the user's initials badge.
+- [ ] Sign out, test `/login` with an **unregistered email**, and verify it prompts to create an account and pre-fills `/register?email=...`; then test `/login` with a wrong password and a valid password.
+- [ ] Test **Forgot password?** (`/forgot-password`) via 6-digit email code and **Change Password** on `/account`.
 - [ ] Confirm `/admin` redirects a non-admin family account back to `/` and that regular accounts cannot see Draft saints.
 
 ### 3. iOS Home Screen PWA, Offline Church Reading & Sign-Out Purge

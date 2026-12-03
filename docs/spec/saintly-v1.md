@@ -6,13 +6,13 @@ Confirmed intent: [docs/intent/saintly.md](../intent/saintly.md)
 
 ## 1. Objective & Surfaced Assumptions
 
-**SAINTLY** is a mobile-first Catholic devotional Progressive Web App (PWA) built to replace the static 5-saint prototype (`index.html`, `js/app.js`, `js/data.js`, `css/styles.css`). It serves ~100–200 family members, relatives, and friends with four core pillars — **Saint of the Day**, **Daily Prayers**, **Saints Library**, and **Novenas & Devotions** — while giving the user's aunt a forgiving `/admin` CMS to curate and publish saints, prayers, and novenas independently.
+**SAINTLY** is a mobile-first Catholic devotional Progressive Web App (PWA) built to replace the static 5-saint prototype (`index.html`, `js/app.js`, `js/data.js`, `css/styles.css`). It serves ~100–500 family members, relatives, friends, and community readers with a welcoming overview **Landing Page**, verified **Email + Password** accounts with **First & Last Name** personalization, and four core pillars — **Saint of the Day**, **Daily Prayers**, **Saints Library**, and **Novenas & Devotions** — while giving the user's aunt a forgiving `/admin` CMS to curate and publish saints, prayers, and novenas independently.
 
 ### Surfaced Assumptions
 
 1. **Web PWA only:** Distributed via URL and mobile "Add to Home Screen"; no native App Store / Play Store binaries in v1.
 2. **Modern browsers:** Targets evergreen Chrome, Edge, Firefox, Android Chrome, and iOS Safari 16+ (no legacy IE11 support).
-3. **Custom domain before family launch:** Stage 1 builds on `localhost` (with Supabase local Mailpit for email testing) and `*.vercel.app` (Google OAuth); Stage 2 wires a custom `.com`/`.app` domain to Vercel + Resend (SPF/DKIM/DMARC) before inviting external family inboxes.
+3. **Custom domain before family launch:** Stage 1 builds on `localhost` (with Supabase local Mailpit for 6-digit registration/reset email verification testing); Stage 2 wires a custom `.com`/`.app` domain to Vercel + Resend (SPF/DKIM/DMARC) before inviting external family inboxes.
 4. **Prototype files preserved until scaffolding:** Existing root prototype files (`index.html`, `css/`, `js/`, `icons/`, `manifest.webmanifest`, `tools/`, `README.md`) remain untouched now and will be moved under `prototype/` at the start of Phase 2 scaffolding.
 5. **Local-date Saint of the Day without SSR drift:** A small inline/mount script sets an HttpOnly-readable client cookie `saintly_tz` (valid IANA timezone, e.g. `Asia/Singapore`) and `local_date` fallback so Next.js SSR renders the reader's exact local Saint of the Day, local date, and Morning/Afternoon/Evening Daily Prayer shortcut directly on initial HTML render without UTC hydration mismatches or LCP/CLS layout shifts (defaulting cleanly to `UTC` for unauthenticated link-preview crawlers).
 
@@ -53,7 +53,8 @@ Derived directly from the user's palette swatch (`#0a2a59`, `#d6a644`, `#ffffff`
 - **Reader Text Scaling:** 4-step reader scale (`0.9, 1, 1.15, 1.3`) via `--reader-scale`, controlled by `A / A` buttons on prayer/novena views and in `/account`. Applied to **both** prayer/novena text AND saint biography `.prose` paragraphs so older readers get consistent sizing. `profiles.reader_step` is authoritative on login and mirrored to user-scoped `localStorage` (`saintly:${userId}:readerStep`) for instant first paint.
 - **Status Bar Theme Sync:** Emit light/dark `<meta name="theme-color">` (`#f5f8fc` light, `#081830` dark) dynamically synced with `profiles.theme_pref` (`system | light | dark`) so mobile status bars never flash white in dark mode.
 - **Responsive Shell Split:**
-  - **Reader (`/*` except `/admin/*`):** Single cozy pocket-book column (`max-width: 480px`, centered on viewports `>= 520px` with subtle border/shadow).
+  - **Landing Page (`/` when unauthenticated):** Responsive overview workspace (`max-width: 960px` centered on desktop/tablet with a Marian hero and 2×2 grid of the 4 devotional pillars, stacking cleanly into a single column on mobile).
+  - **Reader & Auth (`/*` when authenticated, plus `/login`, `/register`, `/forgot-password`, and shared preview gates):** Single cozy pocket-book column (`max-width: 480px`, centered on viewports `>= 520px` with subtle border/shadow).
   - **Admin (`/admin/*`):** Wide responsive workspace (`max-width: 1120px`) displaying side-by-side Form + `390px` Live Mobile Preview at `>= 960px`, switching cleanly below `960px` to a sticky `Edit | Live Preview` segmented toggle so the aunt can curate on laptop, iPad portrait, or phone.
 
 ---
@@ -62,11 +63,11 @@ Derived directly from the user's palette swatch (`#0a2a59`, `#d6a644`, `#ffffff`
 
 ### Primary Reader Tabs (Bottom Tab Bar)
 
-**4 clean, non-overlapping tabs** plus a top-right **Account** icon (`/account`). Preserve `#fav-badge` on `Favourites`, using responsive compact label/padding rules down to `320px` viewports and iOS Dynamic Type so `"Favourites"` never clips:
+**4 clean, non-overlapping tabs** plus a top-right **Account initials badge** (`/account`, displaying the user's 1–2 character initials from `first_name` + `last_name`, e.g. `"MS"`, falling back to a profile icon when empty, at `>= 44×44px`). Preserve `#fav-badge` on `Favourites`, using responsive compact label/padding rules down to `320px` viewports and iOS Dynamic Type so `"Favourites"` never clips:
 
 | Tab | Route | Purpose & Sections (top to bottom) |
 | --- | --- | --- |
-| **Today** | `/` | 1. Greeting + local date + Account icon<br>2. **Time-aware Daily Prayer shortcut:** First `published` `daily_prayers` row in active local bucket (`morning` `< 12:00`, `devotion` `12:00–17:59`, `evening` `>= 18:00`) ordered by `sort_order asc, slug asc`, falling back to `common` if bucket is empty (omitted if 0 daily/common prayers exist)<br>3. **Active Novenas strip:** Shown when user has `1..8 completed days` OR a non-empty `intention`; shows `Day X of 9`, intention snippet, and 1-tap `Pray Day X` CTA<br>4. **Saint of the Day hero card** (or calm empty state if `0` published saints exist)<br>5. **Co-feast banner** *(conditional)*: Shown right below Hero when 2+ published saints share today's feast date<br>6. **A word for today quote card** *(omitted gracefully if `message_quote` is null)*<br>7. **Quick actions** (`Pray with [ShortName]` and/or `Novena`, rendered individually only when the saint has prayers or a novena)<br>8. **Upcoming feast days:** Next 3–5 upcoming saints (`daysUntilFeast >= 1`, strictly excluding Today's hero saint) |
+| **Today** | `/` | *(Signed out: responsive `960px` **Landing Page** overview of the 4 pillars with **Create Account** `/register` & **Sign In** `/login` CTAs.)*<br>*(Signed in:)*<br>1. Personalized greeting (`"Good morning, [FirstName]"` / `"Good afternoon, [FirstName]"` / `"Good evening, [FirstName]"`, falling back gracefully if blank) + local date + Account initials badge<br>2. **Time-aware Daily Prayer shortcut:** First `published` `daily_prayers` row in active local bucket (`morning` `< 12:00`, `devotion` `12:00–17:59`, `evening` `>= 18:00`) ordered by `sort_order asc, slug asc`, falling back to `common` if bucket is empty (omitted if 0 daily/common prayers exist)<br>3. **Active Novenas strip:** Shown when user has `1..8 completed days` OR a non-empty `intention`; shows `Day X of 9`, intention snippet, and 1-tap `Pray Day X` CTA<br>4. **Saint of the Day hero card** (or calm empty state if `0` published saints exist)<br>5. **Co-feast banner** *(conditional)*: Shown right below Hero when 2+ published saints share today's feast date<br>6. **A word for today quote card** *(omitted gracefully if `message_quote` is null)*<br>7. **Quick actions** (`Pray with [ShortName]` and/or `Novena`, rendered individually only when the saint has prayers or a novena)<br>8. **Upcoming feast days:** Next 3–5 upcoming saints (`daysUntilFeast >= 1`, strictly excluding Today's hero saint) |
 | **Saints** | `/saints` | **Saints Library:** Instant search bar matching `name`, `subtitle`, `patron_of`, and feast date formats (`"March 19"`, `"19 March"`, `"Mar 19"`) + Month filter (`All`, `Jan–Dec`) + Patronage filter chips derived dynamically from published `patron_of` tags. |
 | **Prayers** | `/prayers` | Segmented top toggle inside one calm view:<br>- **Daily** *(default)*: Morning Prayers · Evening Prayers · Catholic Devotions · Common Prayers<br>- **Novenas**: User's Active Novenas at top + browseable Saint Novenas with `>= 3:1` `--gold-ui` 9-day progress bars<br>- **Saint Prayers**: Searchable/grouped prayers organized by saint (expandable/grouped so 40+ saints stay calm) |
 | **Favourites** | `/favourites` | Synced saved saints with feast countdown, teaser (or `background` excerpt fallback), quick `Read story` link, conditional `Pray` link (omitted if saint has no prayers/novena), and empty state linking to Today's saint. |
@@ -80,23 +81,26 @@ Derived directly from the user's palette swatch (`#0a2a59`, `#d6a644`, `#ffffff`
 | `/saints/[slug]/prayers/[prayerSlug]` | Hidden | Focused prayer reader (`A / A` size controls, `(parenthetical)` rubric styling only, optional note, link to novena if present). |
 | `/saints/[slug]/novena` | Hidden | Responsive **`5 + 4` (or `3×3` `< 360px`) grid of `>= 44×44px` circular day buttons**, completion banner, optional **Private Intention** input, daily theme + reflection, opening/closing prayers, `I prayed day X`, `Reset days` (resets `completed_days` to `false[9]` while keeping `intention`), and `Remove novena` (deletes `user_novena_progress` row). |
 | `/prayers/[slug]` | Hidden | Focused reader for Daily Prayers (`morning`, `evening`, `devotion`, `common`). |
-| `/account` | Hidden | User email, theme selector (`System \| Light \| Dark`), default reader text size, `Sign Out` (triggers full offline cache/storage purge), `Delete My Account & Data` (server-side deletion via service role + sign out), and `"Curator Admin"` button visible *only* when `role === 'admin'`. |
-| `/login` | Hidden | Passwordless gate:<br>- **Primary Email Flow:** In-screen **6-digit Email OTP** (`signInWithOtp` + `verifyOtp({ email, token, type: 'email' })`) with Cloudflare Turnstile enforced in Supabase Auth (`options: { captchaToken }`) — works identically in standard browsers, iOS standalone PWAs, and WhatsApp/Messenger WebViews.<br>- **Google OAuth:** Shown in standard browsers; detects embedded WebViews (`FBAN`, `FBAV`, `Instagram`, `Messenger`, `Line`) to show a calm guidance banner (*"Use your 6-digit email code below, or open in Safari/Chrome for Google Sign-In"*). |
-| `/auth/callback` | Hidden | Exchanges Google PKCE `code` (or supports `token_hash` fallback), runs idempotent server-only `INITIAL_ADMIN_EMAILS` promotion check, and redirects to validated `safeNextPath`. |
+| `/account` | Hidden | User full name (`first_name` + `last_name`) and email, editable **First Name & Last Name** form, collapsible **Change Password** card (verifies current password -> sets new password using the 4-rule checklist), theme selector (`System \| Light \| Dark`), default reader text size, `Sign Out` (triggers full offline cache/storage purge), `Delete My Account & Data` (server-side deletion via service role + sign out), and `"Open Curator Admin"` button visible *only* when `role === 'admin'`. |
+| `/register` | Hidden | **3-step guided registration** (Email + Password exclusively; no social OAuth):<br>- **Step 1 (Name & Email):** `First Name` (`1..60`), `Last Name` (`1..60`), `Email` (pre-filled from `?email=`), and Cloudflare Turnstile. Checks `profiles` by `lower(email)` via server-only `service_role` after Turnstile `siteverify`: if `password_configured = true`, prompts the user to Sign In with a 1-tap link to `/login?email=...&next=...`; otherwise sends a **6-digit verification code** (`signInWithOtp` with `shouldCreateUser: true`, `captchaToken`, and `first_name`/`last_name` metadata) to confirm the email is valid and working.<br>- **Step 2 (Verify Email Code):** In-screen 6-digit code input (`verifyOtp({ email, token, type: 'email' })`) with Resend (30s cooldown) and Edit email/name controls.<br>- **Step 3 (Setup Password):** `Password` + `Confirm Password` with Show/Hide toggle and live 4-rule checklist (**8+ characters, 1 uppercase letter, 1 lowercase letter, 1 number**, plus **Passwords match**). Server action sets password via `service_role`, saves `first_name`, `last_name`, `display_name`, and `password_configured = true`, runs idempotent `INITIAL_ADMIN_EMAILS` admin promotion, and redirects to `safeNextPath`. |
+| `/login` | Hidden | **Existence-aware Email + Password login** (no Google OAuth):<br>- Inputs for `Email` (username, pre-filled from `?email=`), `Password` (with Show/Hide toggle), Cloudflare Turnstile, and `"Forgot password?"` link (`/forgot-password?email=...&next=...`).<br>- Server action verifies Turnstile via Cloudflare `siteverify` first, then checks `profiles` by `lower(email)`:<br>  - **Email not found:** Prompts user to create an account first with a 1-tap link to `/register?email=<email>&next=<safeNext>`.<br>  - **Email exists, setup incomplete (`!password_configured` or unconfirmed):** Prompts user to finish setting up their account on `/register?email=<email>&next=<safeNext>`.<br>  - **Email confirmed & configured:** Verifies password via `signInWithPassword`, runs idempotent `INITIAL_ADMIN_EMAILS` admin promotion, and redirects to `safeNextPath` (or shows `"Incorrect password. Please try again or reset your password."`). |
+| `/forgot-password` | Hidden | **3-step in-screen password reset:** (1) Enter `Email` (+ Turnstile; hints `/register` if email doesn't exist) -> sends 6-digit reset code (`signInWithOtp` with `shouldCreateUser: false`), (2) verify 6-digit code in-screen, (3) set new password with the exact same live 4-rule checklist + Confirm Password match and sign straight in. |
+| `/auth/callback` | Hidden | Supports direct email `token_hash` verification fallback from email clients, runs idempotent server-only `INITIAL_ADMIN_EMAILS` promotion check, and redirects to validated `safeNextPath` (routes users with `!password_configured` to `/register` Step 3). |
 | `/api/og/saint/[slug]` | N/A | Node.js runtime (`export const runtime = 'nodejs'`) endpoint:<br>- Default (`1200x630`): Renders with static `.ttf` `EB Garamond` + `<uuid>.jpg` portrait, compressed via `sharp(...).jpeg({ quality: 82 })` to **`< 200 KB`** so WhatsApp never drops previews.<br>- `?format=card` (`1080x1350`): Requires authenticated session (`401` otherwise); generates high-res downloadable **Quote Image Card** (button hidden in UI when `message_quote` is null). |
 
 ### Critical Rules Preserved Across Reader Helpers
 
 1. **Title stripping for monograms & quick buttons:** Strip leading Catholic honorifics (`Pope Saint`, `Saint`, `St.`, `Blessed`, `Venerable`, `Our Lady of`) before extracting the portrait monogram initial and `"Pray with [ShortName]"` label.
 2. **Rubric styling fix:** Style *only* parenthetical stage/rubric lines matching `/^\(.*\)$/` as `.rubric` — remove the prototype's `/^Pray /` heuristic, which otherwise corrupts spoken prayer lines in *The Angelus* and *Regina Caeli*.
-3. **Hardened `safeNextPath`:** Reject backslashes (`\`), protocol-relative (`//`), ASCII control chars, `/login`, and `/auth/*`; parse against `new URL(next, 'https://saintly.local')` and verify `url.origin === 'https://saintly.local'` (else fall back to `'/'`).
+3. **Hardened `safeNextPath`:** Reject backslashes (`\`), protocol-relative (`//`), ASCII control chars, `/login`, `/register`, `/forgot-password`, and `/auth/*`; parse against `new URL(next, 'https://saintly.local')` and verify `url.origin === 'https://saintly.local'` (else fall back to `'/'`).
 
-### Universal Sign-In Gate + Public WhatsApp Link Previews
+### Universal Landing Page, Preview Gate & Public WhatsApp Link Previews
 
 Because individual accounts are mandatory, **never** issue HTTP `307` redirects in middleware on shareable reader routes (`/`, `/saints/[slug]`, `/saints/[slug]/prayers`, `/saints/[slug]/prayers/[prayerSlug]`, `/saints/[slug]/novena`, `/prayers/[slug]`):
 1. `generateMetadata()` calls narrow `SECURITY DEFINER` RPCs (`get_saint_og_preview` or `get_prayer_og_preview`) returning only safe preview fields for `published` rows (using `teaser` -> `fallback_excerpt` when `message_quote` is null).
 2. Each page checks `await supabase.auth.getUser()` (never `getSession()`):
-   - **If unauthenticated:** Emit HTTP `200` with `Cache-Control: private, no-store` and header `X-Saintly-Auth: gate`. Render the calm **SAINTLY Sign-In Gate** (6-digit Email OTP + Turnstile + Google) showing only the public preview title/portrait — **never querying or serializing `background`, `life`, prayer texts, novenas, or user state into the RSC payload.**
+   - **If unauthenticated on `/`:** Emit HTTP `200` with `Cache-Control: private, no-store` and header `X-Saintly-Auth: gate`. Render the responsive `960px` **SAINTLY Landing Page** (`LandingPage`) highlighting the 4 devotional pillars with **Create Account** (`/register`) and **Sign In** (`/login`) CTAs — **zero protected content serialized into the RSC payload.**
+   - **If unauthenticated on shared deep links (`/saints/**`, `/prayers/**`, `/favourites`):** Emit HTTP `200` with `Cache-Control: private, no-store` and header `X-Saintly-Auth: gate`. Render the calm **SAINTLY Preview Gate** (`SignInGate`) showing only the public preview title/feast + brief overview of SAINTLY with **Sign In** (`/login?next=...`) and **Create Account** (`/register?next=...`) buttons — **never querying or serializing `background`, `life`, prayer texts, novenas, or user state into the RSC payload.**
    - **If authenticated:** Query published content with `.eq('status', 'published')` and render with `X-Saintly-Auth: authenticated`.
 
 ### Admin CMS Routes (`/admin`)
@@ -119,9 +123,9 @@ Protected by `middleware.ts`, every `/admin/**/page.tsx` via `supabase.auth.getU
 | **Framework** | Next.js 15+ (App Router, TypeScript, React 19) | SSR metadata for WhatsApp previews, Server Actions, bundled `next/font/google`, unified deploy. |
 | **Styling** | Tailwind CSS v4 + CSS custom properties | Exact Marian palette tokens (`#0a2a59`, `#d6a644`, `#8a6314`, `#8ba9cd`), dark mode, `--reader-scale`. |
 | **Image Processing** | `sharp` (Node.js server-side) | Normalizes iPhone `HEIC`/large uploads, strips EXIF GPS, enforces `< 200 KB` JPEG OG previews for WhatsApp, computes dark-clamped tints. |
-| **Database, Auth & Storage** | **Supabase Pro ($25/mo)** | Eliminates 7-day auto-pause trap; Postgres + daily backups, Google OAuth + 6-digit Email OTP, RLS, Storage. |
-| **Auth Email Delivery** | **Resend** (custom `mail.<domain>`) + local **Mailpit** | Local Mailpit handles Stage 1 dev; Stage 2 custom domain + Resend (SPF/DKIM/DMARC) ensures Primary inbox delivery for family. |
-| **Bot Protection** | **Cloudflare Turnstile** (in Supabase `auth.captcha`) | Prevents direct POST abuse against `auth/v1/otp` using public anon keys; uses dummy keys (`1x00000000000000000000AA`) in local/E2E CI. |
+| **Database, Auth & Storage** | **Supabase Pro ($25/mo)** | Eliminates 7-day auto-pause trap; Postgres + daily backups, Email + Password Auth with 6-digit OTP email verification/recovery, RLS, Storage. |
+| **Auth Email Delivery** | **Resend** (custom `mail.<domain>`) + local **Mailpit** | Local Mailpit handles Stage 1 dev; Stage 2 custom domain + Resend (SPF/DKIM/DMARC; Pro tier recommended above 100 sign-ups/day) ensures Primary inbox delivery for 6-digit registration/reset codes. |
+| **Bot Protection** | **Cloudflare Turnstile** (Supabase `auth.captcha` + server `siteverify`) | Prevents direct POST abuse against `auth/v1/otp` and protects `/login` & `/register` email-existence checks against enumeration bots; uses dummy keys (`1x00000000000000000000AA`) in local/E2E CI. |
 | **Offline PWA** | `@serwist/next` + `serwist` + `IndexedDB` | Precaches app shell & `EB Garamond`; separates HTML vs RSC caches, caches authenticated content + offline sync queue, and purges cleanly on sign-out. |
 | **Share Cards** | `next/og` (`ImageResponse`) + `sharp` | Renders `1200x630` `< 200 KB` JPEG OG previews and authenticated `1080x1350` Quote Cards using static `.ttf` `EB Garamond`. |
 | **Validation & Testing** | `zod`, `vitest`, `@testing-library/react`, `@playwright/test` | Strict CMS schemas, calendar/auth unit coverage, local Postgres RLS tests, and mobile/desktop E2E flows. |
@@ -137,16 +141,23 @@ All migrations live under `supabase/migrations/` alongside `supabase/config.toml
 
 ```sql
 -- Profiles & roles (linked 1:1 to auth.users)
+-- Milestone 6 migration (20261130000001_auth_names_and_password_state.sql) adds
+-- first_name, last_name, password_configured, and profiles_email_lower_idx.
 create table public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   email text not null,
+  first_name text not null default '' check (char_length(first_name) <= 60),
+  last_name text not null default '' check (char_length(last_name) <= 60),
   display_name text check (display_name is null or char_length(display_name) <= 120),
   role text not null default 'user' check (role in ('user', 'admin')),
+  password_configured boolean not null default false,
   reader_step smallint not null default 1 check (reader_step between 0 and 3),
   theme_pref text not null default 'system' check (theme_pref in ('system', 'light', 'dark')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+create index profiles_email_lower_idx on public.profiles (lower(email));
 
 create or replace function public.handle_new_user()
 returns trigger
@@ -154,12 +165,24 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_first text := left(btrim(coalesce(new.raw_user_meta_data ->> 'first_name', '')), 60);
+  v_last text := left(btrim(coalesce(new.raw_user_meta_data ->> 'last_name', '')), 60);
+  v_display text := left(
+    coalesce(
+      nullif(btrim(concat_ws(' ', nullif(v_first, ''), nullif(v_last, ''))), ''),
+      nullif(btrim(coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name', '')), '')
+    ),
+    120
+  );
 begin
-  insert into public.profiles (id, email, display_name)
+  insert into public.profiles (id, email, first_name, last_name, display_name)
   values (
     new.id,
     coalesce(new.email, ''),
-    left(coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name'), 120)
+    v_first,
+    v_last,
+    v_display
   )
   on conflict (id) do nothing;
   return new;
@@ -176,11 +199,23 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_first text := nullif(left(btrim(coalesce(new.raw_user_meta_data ->> 'first_name', '')), 60), '');
+  v_last text := nullif(left(btrim(coalesce(new.raw_user_meta_data ->> 'last_name', '')), 60), '');
 begin
   update public.profiles
   set
     email = coalesce(new.email, ''),
+    first_name = coalesce(v_first, first_name),
+    last_name = coalesce(v_last, last_name),
     display_name = coalesce(
+      left(
+        nullif(
+          btrim(concat_ws(' ', nullif(coalesce(v_first, first_name), ''), nullif(coalesce(v_last, last_name), ''))),
+          ''
+        ),
+        120
+      ),
       left(coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name'), 120),
       display_name
     ),
@@ -238,7 +273,9 @@ begin
   new.created_at := old.created_at;
 
   if not v_trusted then
-    if new.role is distinct from old.role or new.email is distinct from old.email then
+    if new.role is distinct from old.role
+      or new.email is distinct from old.email
+      or new.password_configured is distinct from old.password_configured then
       raise exception 'permission denied: cannot modify protected profile fields'
         using errcode = '42501';
     end if;
@@ -689,7 +726,7 @@ create policy "portraits_admin_delete"
 - **Offline Caching (`src/app/sw.ts` via Serwist) & Privacy Rules:**
   - **Precache:** App shell, `/offline` fallback, SVG icons, and self-hosted `EB Garamond` fonts.
   - **CacheFirst:** Immutable `<uuid>.jpg` assets in `saint-portraits` (bounded LRU expiration).
-  - **NetworkOnly (never cached):** `/admin/**`, `/account`, `/login`, `/auth/**`, `/api/**` (except `/api/offline-pack`).
+  - **NetworkOnly (never cached):** `/admin/**`, `/account`, `/login`, `/register`, `/forgot-password`, `/auth/**`, `/api/**` (except `/api/offline-pack`).
   - **HTML vs. RSC Separation + Auth Cache Guard:** Separate caches (`saintly-pages-html` vs. `saintly-pages-rsc` keyed by `request.headers.get('RSC') === '1'`) covering `/`, `/saints`, `/saints/[slug]`, `/saints/[slug]/prayers`, `/saints/[slug]/prayers/[prayerSlug]`, `/saints/[slug]/novena`, `/prayers`, `/prayers/[slug]`, and `/favourites`. A Serwist `cacheWillUpdate` plugin **refuses to cache any response lacking `X-Saintly-Auth: authenticated`** so HTTP `200` Sign-In Gates (`X-Saintly-Auth: gate`, `Cache-Control: private, no-store`) never poison offline storage.
   - **Authenticated Offline Sync (`IndexedDB`):** Signed-in sessions sync a compact `/api/offline-pack` JSON snapshot of published saints/prayers/novenas and user state to `IndexedDB`, plus a lightweight mutation queue for offline `Favourite` and `Novena` day toggles (flushed automatically when reconnecting, with clear status toast).
   - **Mandatory Sign-Out Purge:** `Sign Out` (and `onAuthStateChange` `SIGNED_OUT` or `user.id` switch) deletes `saintly-pages-html`, `saintly-pages-rsc`, clears `IndexedDB` offline pack/queue, and deletes user-scoped `localStorage` entries before redirecting to `/login` — preventing User B or an unauthenticated viewer on a shared family device from reading User A's private novena intentions or gated stories.
@@ -723,29 +760,33 @@ npm run seed                 # Run scripts/seed.ts (normalizes bundled portraits
 src/
   assets/fonts/              # Static EB Garamond .ttf files for next/og rendering
   app/
-    (auth)/login/            # In-screen 6-digit Email OTP + Turnstile + Google OAuth
-    auth/callback/           # PKCE / token_hash exchange + admin bootstrap + safeNextPath
-    (reader)/                # 480px cozy reader shell + bottom tabbar
-      page.tsx               # Today tab
+    (auth)/
+      login/                 # Existence-aware Email + Password login + Turnstile
+      register/              # 3-step registration (Name/Email -> 6-digit OTP -> 4-rule Password)
+      forgot-password/       # 3-step in-screen 6-digit password reset
+    auth/callback/           # Email token_hash fallback + admin bootstrap + safeNextPath
+    (reader)/                # 480px cozy reader shell + bottom tabbar (960px LandingPage on signed-out /)
+      page.tsx               # Signed-out LandingPage / Signed-in personalized Today tab
       saints/                # Saints Library + /saints/[slug] + /prayers + /novena
       prayers/               # Daily | Novenas | Saint Prayers + /prayers/[slug]
       favourites/            # Saved saints
-      account/               # Preferences, sign out, self-delete, admin entry
+      account/               # Profile Name, Change Password, theme/scale, sign out, self-delete, admin entry
     admin/                   # Wide 1120px CMS (>= 960px split, < 960px Edit|Preview toggle)
     api/
-      auth/bootstrap-admin/  # Idempotent post-OTP/callback INITIAL_ADMIN_EMAILS check
+      auth/bootstrap-admin/  # Idempotent post-auth INITIAL_ADMIN_EMAILS check
       offline-pack/          # Authenticated IndexedDB offline bundle endpoint
       og/saint/[slug]/       # Node.js < 200 KB JPEG OG preview + auth-only 1080x1350 Quote Card
     manifest.ts              # SAINTLY PWA manifest
     sw.ts                    # Serwist service worker
   components/
-    reader/                  # TabBar, SaintHero, PrayerReader, NovenaTracker, SignInGate, QuoteCardModal
+    auth/                    # LoginForm, RegisterForm, ForgotPasswordForm, PasswordChecklist
+    reader/                  # LandingPage, AccountAvatarLink, TabBar, SaintHero, PrayerReader, NovenaTracker, SignInGate, QuoteCardModal
     admin/                   # SaintForm, FocalPointPicker, PrayerForm, MobileLivePreview
     ui/                      # Buttons, Cards, Chips, Toast
   lib/
     supabase/                # client.ts, server.ts, admin.ts (service_role), middleware.ts
     saints/                  # rotation.ts (feast/Feb29/safe date), schemas.ts (Zod), format.ts
-    auth/                    # guards.ts (getUser-based requireUser/requireAdmin, safeNextPath)
+    auth/                    # guards.ts, safe-next-path.ts, password-schemas.ts (4-rule password + Turnstile siteverify)
     offline/                 # idb.ts, purge.ts (sign-out cache/storage wipe)
 supabase/
   config.toml                # Auth rate limits, Turnstile captcha config, custom OTP templates
@@ -852,7 +893,7 @@ export async function saveSaintAction(rawInput: unknown) {
 | --- | --- | --- |
 | **Unit** | Vitest (`tests/unit/`) | Feast/rotation determinism (`0` saints, `Feb 29` in leap/non-leap years, invalid `?date=`), `daysUntilFeast`, `safeNextPath` (`/\evil.com` block), `Draft` vs `Publish` Zod schemas, honorific stripping, `(parenthetical)` rubric parsing, luminance tint clamping (`>= 90%` coverage on `src/lib/`). |
 | **Integration (RLS)** | Vitest + Local Supabase (`tests/integration/`) | Verify `anon` cannot read `saints` / `daily_prayers` / `.list()` `saint-portraits`; verify `guard_profile_update()` rejects non-service `role` escalation while permitting `service_role`; verify `user_favourites` / `user_novena_progress` block draft UUIDs and isolate private intentions; verify `get_saint_og_preview` skips drafts; verify `admin_save_saint` atomicity and published slug lock. |
-| **End-to-End** | Playwright (`e2e/`) | Unauthenticated `/saints/francis` & `/prayers/angelus` emit HTTP `200`, valid `< 200 KB` JPEG OG metadata, and Sign-In Gate with zero story leak; 6-digit OTP login with Turnstile test key; 4-tab navigation + patronage/feast search; `5+4` novena `>= 44px` buttons + `Reset days` preserving intention; Sign Out clears `CacheStorage`/`IndexedDB` offline data; `/admin` Draft -> Live Preview -> Publish on both desktop and mobile viewports. |
+| **End-to-End** | Playwright (`e2e/`) | Unauthenticated `/` Landing Page + `/saints/francis` & `/prayers/the-angelus` HTTP `200`, valid `< 200 KB` JPEG OG metadata, and Preview Gate with zero story leak; 3-step `/register` (Name/Email -> Mailpit 6-digit code -> 4-rule Password) + personalized `"Good morning, [FirstName]"` greeting; existence-aware `/login` (unregistered email hint -> `/register?email=`, wrong password error, valid password sign-in); 3-step `/forgot-password` 6-digit reset; `/account` Name edit + Change Password; 4-tab navigation + patronage/feast search; `5+4` novena `>= 44px` buttons + `Reset days` preserving intention; Sign Out clears `CacheStorage`/`IndexedDB` offline data; `/admin` Draft -> Live Preview -> Publish on both desktop and mobile viewports. |
 
 ### Boundaries
 
@@ -876,7 +917,7 @@ export async function saveSaintAction(rawInput: unknown) {
 ### Testable Success Criteria
 
 1. **Aunt's CMS flow (Desktop & Mobile):** An `admin` user logs into `/admin` on either desktop or phone/iPad, uploads an iPhone portrait (converted server-side with EXIF stripped), taps the face to set focal point, enters Name, Feast Day, and Story (leaving optional Prayers & Novena blank), saves Draft (invisible to regular users), previews live, and publishes cleanly — immediately visible on `/saints` and `/saints/[slug]`.
-2. **Relatives' Frictionless Auth & Cross-Device Sync:** A non-admin user signs in via 6-digit Email OTP (including inside WhatsApp/Messenger WebViews or an iOS Home Screen PWA) or Google, saves a saint, marks Day 1–3 of a novena with a private intention, changes reader scale (`A / A`) and dark mode, sees identical state on another device, and leaves zero cached private data offline after tapping Sign Out.
+2. **Landing Page, Verified Registration & Personalized Auth Sync:** Signed-out `/` displays the responsive overview Landing Page with **Create Account** (`/register`) and **Sign In** (`/login`) CTAs; a new user registers via the 3-step flow (First Name, Last Name, 6-digit working-email verification, guided 4-rule Password), sees `"Good morning, [FirstName]"` and their initials badge, saves a saint, marks Day 1–3 of a novena with a private intention, changes reader scale (`A / A`), dark mode, Name, and Password on `/account`, signs out leaving zero cached offline data, and signs back in via Email + Password (with unregistered emails guided cleanly to `/register?email=...` and forgotten passwords recoverable via in-screen 6-digit code).
 3. **Discovery & Daily Prayers:** Searching `"lost"` or `"19 March"` in Saints Library surfaces the right saint; `Today` renders local-time Morning/Evening/Devotion shortcut and active novena status; `Prayers` segments cleanly across `Daily`, `Novenas`, and `Saint Prayers`.
 4. **WhatsApp Sharing & Quote Cards:** Unauthenticated requests to `/saints/francis` return HTTP `200` with valid `< 200 KB` JPEG `og:image` (`/api/og/saint/francis`), `og:description`, and the Sign-In Gate with zero story leak; authenticated `/api/og/saint/francis?format=card` returns a `1080x1350` PNG Quote Card when a quote exists.
 5. **Accessibility & Mobile Ergonomics:** All light/dark text achieves `>= 4.5:1` contrast (`>= 3:1` for large display and non-text indicators like `.progress`), interactive controls including the `5+4` novena day circles meet `>= 44×44px` tap targets, and both reader text and saint biographies scale with `--reader-scale`.
@@ -885,7 +926,7 @@ export async function saveSaintAction(rawInput: unknown) {
 ### Resolved Pre-Build Decisions
 
 1. **Custom domain strategy (two-stage approach):**
-   - **Stage 1 (Build & Dev — zero delay):** Build and verify locally with `npx supabase start` (using built-in Mailpit for 6-digit OTP email testing) and on Vercel `*.vercel.app` previews (using Google OAuth).
-   - **Stage 2 (Before external family testing/launch):** Register a clean `.com` or `.app` domain (e.g., `mysaintly.com`, `saintlyapp.com`, or `besaintly.app`) on **Cloudflare Registrar** (~$10–$20/yr, free DNS, same dashboard as Cloudflare Turnstile). Point the apex domain to Vercel and `mail.<domain>` to Resend with SPF/DKIM/DMARC records so 6-digit email OTPs land cleanly in family members' Primary inboxes.
-2. **Initial admin account bootstrap:** Configure initial admin email(s) exclusively via untracked environment config (`INITIAL_ADMIN_EMAILS` in `.env.local` and Vercel env vars — never committed to git or SQL migrations). On verified sign-in (via `/auth/callback` and post-OTP `/api/auth/bootstrap-admin`), a server-only `service_role` check idempotently promotes matching verified emails (`email_confirmed_at is not null`) to `role = 'admin'`, so the aunt's email can be added or rotated anytime via env config.
+   - **Stage 1 (Build & Dev — zero delay):** Build and verify locally with `npx supabase start` (using built-in Mailpit for 6-digit registration/reset email verification testing).
+   - **Stage 2 (Before external family testing/launch):** Register a clean `.com` or `.app` domain (e.g., `mysaintly.com`, `saintlyapp.com`, or `besaintly.app`) on **Cloudflare Registrar** (~$10–$20/yr, free DNS, same dashboard as Cloudflare Turnstile). Point the apex domain to Vercel and `mail.<domain>` to Resend with SPF/DKIM/DMARC records so 6-digit registration and password-reset codes land cleanly in family members' Primary inboxes.
+2. **Initial admin account bootstrap:** Configure initial admin email(s) exclusively via untracked environment config (`INITIAL_ADMIN_EMAILS` in `.env.local` and Vercel env vars — never committed to git or SQL migrations). On registration completion (`completeRegistrationAction`) and verified sign-in (`loginWithPasswordAction` / `/auth/callback`), a server-only `service_role` check idempotently promotes matching verified emails (`email_confirmed_at is not null`) to `role = 'admin'`, so the aunt simply registers through `/register` like everyone else and can be added or rotated anytime via env config.
 3. **Existing prototype files:** At the start of Phase 2 scaffolding, move the static prototype files (`index.html`, `css/`, `js/`, `icons/`, `manifest.webmanifest`, `tools/`, `README.md`) into `prototype/` before initializing Next.js at the repository root.
