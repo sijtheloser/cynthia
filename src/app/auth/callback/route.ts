@@ -53,6 +53,21 @@ export async function GET(request: Request) {
     }
 
     await promoteVerifiedInitialAdmin(user);
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('password_configured')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (!profile?.password_configured) {
+      const registerUrl = new URL('/register', request.url);
+      if (nextPath !== '/') {
+        registerUrl.searchParams.set('next', nextPath);
+      }
+      return NextResponse.redirect(registerUrl);
+    }
+
     return NextResponse.redirect(new URL(nextPath, request.url));
   } catch {
     return failureRedirect();

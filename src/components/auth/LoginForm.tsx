@@ -1,12 +1,13 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState } from 'react';
-import { isEmbeddedWebView } from '@/lib/auth/webview';
+import { loginWithPasswordAction } from '@/app/(auth)/login/actions';
+import { PASSWORD_MAX_LENGTH } from '@/lib/auth/password-schemas';
 import { safeNextPath } from '@/lib/auth/safe-next-path';
-import { createBrowserSupabaseClient } from '@/lib/supabase/client';
 
-interface TurnstileApi {
+interface TurnstileWidgetApi {
   render: (
     container: HTMLElement,
     options: {
@@ -21,78 +22,97 @@ interface TurnstileApi {
   remove: (widgetId?: string) => void;
 }
 
-declare global {
-  interface Window {
-    turnstile?: TurnstileApi;
-  }
+function getTurnstileApi(): TurnstileWidgetApi | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (window as { turnstile?: TurnstileWidgetApi }).turnstile;
 }
+
+function EyeIcon({ open }: { open: boolean }) {
+  if (open) {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        className="h-5 w-5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.9}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-5 w-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.9}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 3l18 18" />
+      <path d="M10.6 10.6a3 3 0 0 0 4.2 4.2" />
+      <path d="M9.9 5.3A9.8 9.8 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17.2 17.2 0 0 1-3.1 4" />
+      <path d="M6.6 6.6A17.6 17.6 0 0 0 2.5 12s3.5 6.5 9.5 6.5a9.9 9.9 0 0 0 4.6-1.1" />
+    </svg>
+  );
+}
+
+type LoginCalloutState =
+  | { code: 'ACCOUNT_NOT_FOUND'; email: string }
+  | { code: 'REGISTRATION_INCOMPLETE'; email: string }
+  | { code: 'INVALID_PASSWORD'; email: string }
+  | null;
 
 export interface LoginFormProps {
   nextPath?: string;
-  compact?: boolean;
+  initialEmail?: string;
   initialError?: string | null;
 }
 
-type Step = 'email' | 'otp';
-
-export interface OtpSendErrorLike {
-  name?: string;
-  message?: string;
-  status?: number;
-}
-
-export function formatOtpSendError(error: OtpSendErrorLike): string {
-  const message = error.message ?? '';
-  if (
-    error.name === 'AuthRetryableFetchError' ||
-    /failed to fetch|networkerror|fetch failed/i.test(message)
-  ) {
-    return 'Unable to reach the sign-in service. Make sure local Supabase is running and try again.';
-  }
-  if (
-    error.status === 429 ||
-    /rate limit|security purposes|only request this after/i.test(message)
-  ) {
-    return 'Please wait 30 seconds before requesting another 6-digit code.';
-  }
-  return 'Could not send your sign-in code. Please check your email and try again.';
-}
-
-export function LoginForm({ nextPath = '/', compact = false, initialError = null }: LoginFormProps) {
+export function LoginForm({
+  nextPath = '/',
+  initialEmail = '',
+  initialError = null,
+}: LoginFormProps) {
   const router = useRouter();
   const safeNext = safeNextPath(nextPath);
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? '';
 
   const emailId = useId();
-  const otpId = useId();
+  const passwordId = useId();
+
   const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
 
-  const [step, setStep] = useState<Step>('email');
-  const [email, setEmail] = useState('');
-  const [otp, setOtp] = useState('');
+  const [email, setEmail] = useState(initialEmail);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [captchaToken, setCaptchaToken] = useState('');
-  const [embeddedWebView, setEmbeddedWebView] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(initialError);
+  const [calloutState, setCalloutState] = useState<LoginCalloutState>(null);
 
   useEffect(() => {
-    setEmbeddedWebView(isEmbeddedWebView(navigator.userAgent));
-  }, []);
-
-  useEffect(() => {
-    if (!turnstileSiteKey || step !== 'email') return;
+    if (!turnstileSiteKey) return;
 
     let cancelled = false;
 
     const mountWidget = () => {
-      if (cancelled || !window.turnstile || !turnstileContainerRef.current) return;
+      const turnstile = getTurnstileApi();
+      if (cancelled || !turnstile || !turnstileContainerRef.current) return;
       if (turnstileWidgetIdRef.current) {
-        window.turnstile.remove(turnstileWidgetIdRef.current);
+        turnstile.remove(turnstileWidgetIdRef.current);
         turnstileWidgetIdRef.current = null;
       }
-      turnstileWidgetIdRef.current = window.turnstile.render(turnstileContainerRef.current, {
+      turnstileWidgetIdRef.current = turnstile.render(turnstileContainerRef.current, {
         sitekey: turnstileSiteKey,
         theme: 'auto',
         callback: (token) => {
@@ -107,7 +127,7 @@ export function LoginForm({ nextPath = '/', compact = false, initialError = null
       });
     };
 
-    if (window.turnstile) {
+    if (getTurnstileApi()) {
       mountWidget();
     } else {
       const existingScript = document.querySelector<HTMLScriptElement>(
@@ -127,27 +147,51 @@ export function LoginForm({ nextPath = '/', compact = false, initialError = null
 
     return () => {
       cancelled = true;
-      if (window.turnstile && turnstileWidgetIdRef.current) {
-        window.turnstile.remove(turnstileWidgetIdRef.current);
+      const turnstile = getTurnstileApi();
+      if (turnstile && turnstileWidgetIdRef.current) {
+        turnstile.remove(turnstileWidgetIdRef.current);
         turnstileWidgetIdRef.current = null;
       }
     };
-  }, [step, turnstileSiteKey]);
+  }, [turnstileSiteKey]);
 
   function resetTurnstile() {
     setCaptchaToken('');
-    if (window.turnstile && turnstileWidgetIdRef.current) {
-      window.turnstile.reset(turnstileWidgetIdRef.current);
+    const turnstile = getTurnstileApi();
+    if (turnstile && turnstileWidgetIdRef.current) {
+      turnstile.reset(turnstileWidgetIdRef.current);
     }
   }
 
-  async function handleSendOtp(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmedEmail = email.trim().toLowerCase();
-    if (!trimmedEmail) {
-      setErrorMessage('Please enter your email address.');
-      return;
+  function buildRegisterHref(emailForRegister?: string): string {
+    const query = new URLSearchParams();
+    const cleanedEmail = emailForRegister?.trim();
+    if (cleanedEmail) {
+      query.set('email', cleanedEmail);
     }
+    if (safeNext !== '/') {
+      query.set('next', safeNext);
+    }
+    const serialized = query.toString();
+    return serialized ? `/register?${serialized}` : '/register';
+  }
+
+  function buildForgotHref(emailForReset?: string): string {
+    const query = new URLSearchParams();
+    const cleanedEmail = emailForReset?.trim();
+    if (cleanedEmail) {
+      query.set('email', cleanedEmail);
+    }
+    if (safeNext !== '/') {
+      query.set('next', safeNext);
+    }
+    const serialized = query.toString();
+    return serialized ? `/forgot-password?${serialized}` : '/forgot-password';
+  }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
     if (turnstileSiteKey && !captchaToken) {
       setErrorMessage('Please wait a moment for security verification to complete.');
       return;
@@ -155,28 +199,35 @@ export function LoginForm({ nextPath = '/', compact = false, initialError = null
 
     setBusy(true);
     setErrorMessage(null);
-    setStatusMessage(null);
+    setCalloutState(null);
 
     try {
-      const supabase = createBrowserSupabaseClient();
-      const { error } = await supabase.auth.signInWithOtp({
-        email: trimmedEmail,
-        options: {
-          shouldCreateUser: true,
-          ...(captchaToken ? { captchaToken } : {}),
-        },
+      const result = await loginWithPasswordAction({
+        email,
+        password,
+        nextPath: safeNext,
+        ...(captchaToken ? { captchaToken } : {}),
       });
 
-      if (error) {
+      if (!result.ok) {
         resetTurnstile();
-        setErrorMessage(formatOtpSendError(error));
+        const fallbackEmail = email.trim().toLowerCase();
+        if (result.code === 'ACCOUNT_NOT_FOUND') {
+          setCalloutState({ code: 'ACCOUNT_NOT_FOUND', email: result.email ?? fallbackEmail });
+        } else if (result.code === 'REGISTRATION_INCOMPLETE') {
+          setCalloutState({
+            code: 'REGISTRATION_INCOMPLETE',
+            email: result.email ?? fallbackEmail,
+          });
+        } else if (result.code === 'INVALID_PASSWORD') {
+          setCalloutState({ code: 'INVALID_PASSWORD', email: fallbackEmail });
+        }
+        setErrorMessage(result.error);
         return;
       }
 
-      setEmail(trimmedEmail);
-      setOtp('');
-      setStep('otp');
-      setStatusMessage(`We sent a 6-digit code to ${trimmedEmail}.`);
+      router.replace(result.redirectTo);
+      router.refresh();
     } catch {
       resetTurnstile();
       setErrorMessage('Unable to connect right now. Please try again.');
@@ -185,243 +236,156 @@ export function LoginForm({ nextPath = '/', compact = false, initialError = null
     }
   }
 
-  async function handleVerifyOtp(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const cleanToken = otp.replace(/\D/g, '').slice(0, 6);
-    if (cleanToken.length !== 6) {
-      setErrorMessage('Please enter the 6-digit code from your email.');
-      return;
-    }
-
-    setBusy(true);
-    setErrorMessage(null);
-
-    try {
-      const supabase = createBrowserSupabaseClient();
-      const { error } = await supabase.auth.verifyOtp({
-        email: email.trim().toLowerCase(),
-        token: cleanToken,
-        type: 'email',
-      });
-
-      if (error) {
-        setErrorMessage('That code did not match or has expired. Please try again.');
-        return;
-      }
-
-      await fetch('/api/auth/bootstrap-admin', { method: 'POST' }).catch(() => null);
-      router.replace(safeNext);
-      router.refresh();
-    } catch {
-      setErrorMessage('Unable to verify your code right now. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleGoogleSignIn() {
-    setBusy(true);
-    setErrorMessage(null);
-
-    try {
-      const supabase = createBrowserSupabaseClient();
-      const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo },
-      });
-      if (error) {
-        setErrorMessage('Could not start Google Sign-In. Try the 6-digit email code instead.');
-        setBusy(false);
-      }
-    } catch {
-      setErrorMessage('Could not start Google Sign-In right now.');
-      setBusy(false);
-    }
-  }
+  const forgotPasswordHref = buildForgotHref(email.trim() || undefined);
+  const registerFooterHref = buildRegisterHref();
 
   return (
-    <div className={compact ? 'space-y-4' : 'space-y-5'}>
+    <div className="space-y-5">
       {errorMessage ? (
         <div
           role="alert"
-          className="rounded-2xl border px-4 py-3 text-sm font-medium"
+          className="space-y-3 rounded-2xl border px-4 py-3 text-sm font-medium"
           style={{
             background: 'var(--gold-soft)',
             borderColor: 'var(--gold-ui)',
             color: 'var(--ink)',
           }}
         >
-          {errorMessage}
+          <p>{errorMessage}</p>
+          {calloutState?.code === 'ACCOUNT_NOT_FOUND' ? (
+            <Link
+              href={buildRegisterHref(calloutState.email)}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-4 text-sm font-semibold transition active:scale-[0.98]"
+              style={{
+                background: 'var(--action)',
+                color: 'var(--action-ink)',
+              }}
+            >
+              Create an account
+            </Link>
+          ) : null}
+          {calloutState?.code === 'REGISTRATION_INCOMPLETE' ? (
+            <Link
+              href={buildRegisterHref(calloutState.email)}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-4 text-sm font-semibold transition active:scale-[0.98]"
+              style={{
+                background: 'var(--action)',
+                color: 'var(--action-ink)',
+              }}
+            >
+              Finish account setup
+            </Link>
+          ) : null}
+          {calloutState?.code === 'INVALID_PASSWORD' ? (
+            <Link
+              href={buildForgotHref(calloutState.email)}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border px-4 text-sm font-semibold transition active:scale-[0.98]"
+              style={{
+                background: 'var(--surface)',
+                borderColor: 'var(--action-outline)',
+                color: 'var(--action-outline)',
+              }}
+            >
+              Reset password
+            </Link>
+          ) : null}
         </div>
       ) : null}
 
-      {statusMessage ? (
-        <div
-          role="status"
-          className="rounded-2xl border px-4 py-3 text-sm"
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <div className="space-y-1.5">
+          <label htmlFor={emailId} className="block text-sm font-semibold" style={{ color: 'var(--ink)' }}>
+            Email address
+          </label>
+          <input
+            id={emailId}
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            disabled={busy}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="you@example.com"
+            className="min-h-[48px] w-full rounded-2xl border px-4 text-base outline-none transition"
+            style={{
+              background: 'var(--surface)',
+              borderColor: 'var(--line)',
+              color: 'var(--ink)',
+            }}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor={passwordId} className="block text-sm font-semibold" style={{ color: 'var(--ink)' }}>
+              Password
+            </label>
+            <Link
+              href={forgotPasswordHref}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center px-1 text-sm font-semibold underline underline-offset-4"
+              style={{ color: 'var(--action-outline)' }}
+            >
+              Forgot password?
+            </Link>
+          </div>
+          <div className="relative flex items-center">
+            <input
+              id={passwordId}
+              name="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              maxLength={PASSWORD_MAX_LENGTH}
+              required
+              disabled={busy}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="min-h-[48px] w-full rounded-2xl border pl-4 pr-14 text-base outline-none transition"
+              style={{
+                background: 'var(--surface)',
+                borderColor: 'var(--line)',
+                color: 'var(--ink)',
+              }}
+            />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-pressed={showPassword}
+              className="absolute right-1 top-1/2 flex h-11 w-11 min-h-[44px] min-w-[44px] -translate-y-1/2 items-center justify-center rounded-xl transition disabled:opacity-50"
+              style={{ color: 'var(--muted)' }}
+            >
+              <EyeIcon open={showPassword} />
+            </button>
+          </div>
+        </div>
+
+        {turnstileSiteKey ? <div ref={turnstileContainerRef} className="min-h-[65px]" /> : null}
+
+        <button
+          type="submit"
+          disabled={busy || (Boolean(turnstileSiteKey) && !captchaToken)}
+          className="flex min-h-[52px] w-full items-center justify-center rounded-full px-6 text-base font-semibold transition active:scale-[0.98] disabled:opacity-60"
           style={{
-            background: 'var(--surface-2)',
-            borderColor: 'var(--line)',
-            color: 'var(--ink-soft)',
+            background: 'var(--action)',
+            color: 'var(--action-ink)',
           }}
         >
-          {statusMessage}
-        </div>
-      ) : null}
+          {busy ? 'Signing in…' : 'Sign In'}
+        </button>
 
-      {step === 'email' ? (
-        <form onSubmit={handleSendOtp} className="space-y-4" noValidate>
-          <div className="space-y-1.5">
-            <label htmlFor={emailId} className="block text-sm font-semibold" style={{ color: 'var(--ink)' }}>
-              Email address
-            </label>
-            <input
-              id={emailId}
-              name="email"
-              type="email"
-              autoComplete="email"
-              required
-              disabled={busy}
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              className="min-h-[48px] w-full rounded-2xl border px-4 text-base outline-none transition"
-              style={{
-                background: 'var(--surface)',
-                borderColor: 'var(--line)',
-                color: 'var(--ink)',
-              }}
-            />
-          </div>
-
-          {turnstileSiteKey ? <div ref={turnstileContainerRef} className="min-h-[65px]" /> : null}
-
-          <button
-            type="submit"
-            disabled={busy || (Boolean(turnstileSiteKey) && !captchaToken)}
-            className="flex min-h-[52px] w-full items-center justify-center rounded-full px-6 text-base font-semibold transition active:scale-[0.98] disabled:opacity-60"
-            style={{
-              background: 'var(--action)',
-              color: 'var(--action-ink)',
-            }}
+        <p className="flex flex-wrap items-center justify-center gap-1 pt-1 text-sm" style={{ color: 'var(--muted)' }}>
+          <span>New to SAINTLY?</span>
+          <Link
+            href={registerFooterHref}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 font-semibold underline underline-offset-4"
+            style={{ color: 'var(--action-outline)' }}
           >
-            {busy ? 'Sending code…' : 'Send 6-digit sign-in code'}
-          </button>
-        </form>
-      ) : (
-        <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
-          <div className="space-y-1.5">
-            <label htmlFor={otpId} className="block text-sm font-semibold" style={{ color: 'var(--ink)' }}>
-              6-digit sign-in code
-            </label>
-            <input
-              id={otpId}
-              name="otp"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              required
-              disabled={busy}
-              value={otp}
-              onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="123456"
-              className="min-h-[54px] w-full rounded-2xl border px-4 text-center font-mono text-2xl font-bold tracking-[0.3em] outline-none"
-              style={{
-                background: 'var(--surface)',
-                borderColor: 'var(--line)',
-                color: 'var(--ink)',
-              }}
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={busy}
-            className="flex min-h-[52px] w-full items-center justify-center rounded-full px-6 text-base font-semibold transition active:scale-[0.98] disabled:opacity-60"
-            style={{
-              background: 'var(--action)',
-              color: 'var(--action-ink)',
-            }}
-          >
-            {busy ? 'Signing in…' : 'Verify & Sign In'}
-          </button>
-
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setStep('email');
-                setOtp('');
-                setStatusMessage(null);
-                setErrorMessage(null);
-              }}
-              className="min-h-[44px] px-3 text-sm font-semibold underline underline-offset-4"
-              style={{ color: 'var(--action-outline)' }}
-            >
-              Use a different email
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setStep('email');
-                setOtp('');
-                setStatusMessage('Request a fresh 6-digit code below.');
-                setErrorMessage(null);
-              }}
-              className="min-h-[44px] px-3 text-sm font-semibold underline underline-offset-4"
-              style={{ color: 'var(--action-outline)' }}
-            >
-              Resend code
-            </button>
-          </div>
-        </form>
-      )}
-
-      {step === 'email' ? (
-        <>
-          <div className="flex items-center gap-3">
-            <span className="h-px flex-1" style={{ background: 'var(--line)' }} />
-            <span className="text-xs font-semibold uppercase tracking-widest" style={{ color: 'var(--muted)' }}>
-              or
-            </span>
-            <span className="h-px flex-1" style={{ background: 'var(--line)' }} />
-          </div>
-
-          {embeddedWebView ? (
-            <div
-              role="note"
-              className="rounded-2xl border px-4 py-3 text-sm leading-relaxed"
-              style={{
-                background: 'var(--surface-2)',
-                borderColor: 'var(--line)',
-                color: 'var(--ink-soft)',
-              }}
-            >
-              <strong style={{ color: 'var(--ink)' }}>Inside a chat browser?</strong> Google blocks sign-in inside
-              WhatsApp, Messenger, and Instagram browsers. Enter your email above for a 6-digit sign-in code right
-              here, or tap <strong style={{ color: 'var(--ink)' }}>Open in Safari / Chrome</strong> to use Google.
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleGoogleSignIn}
-              className="flex min-h-[52px] w-full items-center justify-center gap-3 rounded-full border px-6 text-base font-semibold transition active:scale-[0.98] disabled:opacity-60"
-              style={{
-                background: 'var(--surface)',
-                borderColor: 'var(--line)',
-                color: 'var(--ink)',
-              }}
-            >
-              Continue with Google
-            </button>
-          )}
-        </>
-      ) : null}
+            Create account
+          </Link>
+        </p>
+      </form>
     </div>
   );
 }
