@@ -409,11 +409,11 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 22: Existence-Aware Email + Password Login (`/login`) & 6-Digit Forgot Password (`/forgot-password`)
 **Description:** Rework `/login` to strictly **Email + Password** (removing Google OAuth and passwordless login) backed by `loginWithPasswordAction` (server-side Turnstile `siteverify` -> checks `profiles` by `lower(email)` first: returns `ACCOUNT_NOT_FOUND` or `REGISTRATION_INCOMPLETE` with a friendly callout routing to `/register?email=...&next=...`, else verifies password via `signInWithPassword` and runs `promoteVerifiedInitialAdmin`). Build `/forgot-password` with a 3-step in-screen 6-digit email code reset flow reusing `PasswordChecklist`, and ensure `/auth/callback` routes `!password_configured` users to `/register`.
 **Acceptance criteria:**
-- [ ] Entering an unregistered email on `/login` returns a warm `"Create an account first"` prompt with a 1-tap link to `/register?email=<email>&next=<safeNext>`; unfinished accounts route cleanly to finish setup on `/register`.
-- [ ] Confirmed accounts validate password via `signInWithPassword`, showing `"Incorrect password. Please try again or reset your password."` on mismatch or signing straight in on match; zero Google OAuth buttons remain.
-- [ ] `/forgot-password` completes 3-step recovery (Email -> 6-digit code -> New 4-rule Password) in-screen and signs the user in cleanly.
+- [x] Entering an unregistered email on `/login` returns a warm `"Create an account first"` prompt with a 1-tap link to `/register?email=<email>&next=<safeNext>`; unfinished accounts route cleanly to finish setup on `/register`.
+- [x] Confirmed accounts validate password via `signInWithPassword`, showing `"Incorrect password. Please try again or reset your password."` on mismatch or signing straight in on match; zero Google OAuth buttons remain.
+- [x] `/forgot-password` completes 3-step recovery (Email -> 6-digit code -> New 4-rule Password) in-screen and signs the user in cleanly.
 **Verification:**
-- [ ] `npm test && npm run lint && npm run typecheck`
+- [x] `npm test && npm run lint && npm run typecheck`
 **Dependencies:** Tasks 19, 21
 **Files likely touched:**
 - `src/app/(auth)/login/actions.ts`

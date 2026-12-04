@@ -113,7 +113,7 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 - [x] Task 19: Profile Name/Password Schema Migration, Auth Validation/Turnstile Helpers, Seed & RLS Tests
 - [x] Task 20: Responsive Overview Landing Page (`/`) & Refactored Shared-Link Preview Gate
 - [x] Task 21: 3-Step Guided Registration (`/register`) with Email OTP Verification & Live `PasswordChecklist`
-- [ ] Task 22: Existence-Aware Email + Password Login (`/login`) & 6-Digit Forgot Password (`/forgot-password`)
+- [x] Task 22: Existence-Aware Email + Password Login (`/login`) & 6-Digit Forgot Password (`/forgot-password`)
 - [ ] Task 23: Personalized Greeting, Initials Avatar Badge, `/account` Name & Change Password Editing, and Full E2E Suite
 
 **Checkpoint 6 — Complete:** Responsive `/` Landing Page, shared-link WhatsApp OG + preview gate, 3-step verified `/register`, existence-aware `/login` + `/forgot-password`, First/Last Name personalization + `/account` Change Password, and all unit, RLS, E2E, contrast, and production build checks pass 100%.
