@@ -427,11 +427,11 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 23: Personalized Greeting, Initials Avatar Badge, `/account` Name & Change Password Editing, and Full E2E Suite
 **Description:** Personalize signed-in Today with `"Good morning, [FirstName]"` (time-of-day aware), introduce a reusable `>= 44×44px` `AccountAvatarLink` displaying user initials (`"MS"`, falling back to profile icon) across `/`, `/saints`, `/prayers`, and `/favourites`, add editable **First Name & Last Name** plus collapsible **Change Password** (verifying current password before updating) on `/account`, and update unit + Playwright E2E suites (`e2e/auth-and-og.spec.ts`, `e2e/helpers/e2e-fixtures.ts`) to exercise Landing Page -> 3-step `/register` -> personalized greeting -> Sign Out -> existence-aware `/login` -> `/forgot-password` -> `/account` updates.
 **Acceptance criteria:**
-- [ ] Authenticated `/` greets `"Good morning, [FirstName]"` (or afternoon/evening) and all 4 primary tab headers display the user's initials badge (`>= 44×44px`) linking to `/account`.
-- [ ] `/account` displays full name + email, allows saving updated First & Last Name (immediately refreshing greetings/initials), and allows changing password after confirming the current password using `PasswordChecklist`.
-- [ ] Full verification gate passes 100%: `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:rls`, `npm run test:e2e`, and production `npm run build` (including `tests/unit/contrast.test.ts` across new components).
+- [x] Authenticated `/` greets `"Good morning, [FirstName]"` (or afternoon/evening) and all 4 primary tab headers display the user's initials badge (`>= 44×44px`) linking to `/account`.
+- [x] `/account` displays full name + email, allows saving updated First & Last Name (immediately refreshing greetings/initials), and allows changing password after confirming the current password using `PasswordChecklist`.
+- [x] Full verification gate passes 100%: `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:rls`, `npm run test:e2e`, and production `npm run build` (including `tests/unit/contrast.test.ts` across new components).
 **Verification:**
-- [ ] `npm run lint && npm run typecheck && npm test && npm run test:rls && npm run test:e2e && npm run build`
+- [x] `npm run lint && npm run typecheck && npm test && npm run test:rls && npm run test:e2e && npm run build`
 **Dependencies:** Tasks 20, 21, 22
 **Files likely touched:**
 - `src/components/reader/AccountAvatarLink.tsx`
@@ -443,6 +443,6 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 **Estimated scope:** Medium
 
 ### Checkpoint 6: Complete
-- [ ] All 23 tasks (Milestones 1–6) and all updated Success Criteria in `docs/spec/saintly-v1.md` verified and passing
-- [ ] Full unit, contrast, RLS integration, Playwright E2E, and production build green
-- [ ] Ready for final user review and Stage 2 launch
+- [x] All 23 tasks (Milestones 1–6) and all updated Success Criteria in `docs/spec/saintly-v1.md` verified and passing
+- [x] Full unit, contrast, RLS integration, Playwright E2E, and production build green
+- [x] Ready for final user review and Stage 2 launch
