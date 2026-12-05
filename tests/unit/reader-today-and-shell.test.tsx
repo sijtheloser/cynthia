@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccountAvatarLink } from '@/components/reader/AccountAvatarLink';
 import { ReaderPrefsSync } from '@/components/reader/ReaderPrefsSync';
 import { SaintPortrait, getSaintPortraitUrl } from '@/components/reader/SaintPortrait';
 import { TabBar, shouldShowReaderTabBar } from '@/components/reader/TabBar';
@@ -9,6 +10,7 @@ import {
   deriveActiveNovenas,
   formatCountdownLabel,
   formatLocalHeaderDate,
+  formatPersonalGreeting,
   getGreetingForHour,
   pickDailyPrayerShortcut,
   pickUpcomingFeasts,
@@ -258,5 +260,41 @@ describe('Today query helpers', () => {
     expect(getGreetingForHour(9)).toBe('Good morning');
     expect(getGreetingForHour(14)).toBe('Good afternoon');
     expect(getGreetingForHour(20)).toBe('Good evening');
+  });
+
+  it('formatPersonalGreeting formats time-of-day greetings with firstName, displayName fallback, or blank fallback', () => {
+    expect(formatPersonalGreeting(8, 'Maria')).toBe('Good morning, Maria');
+    expect(formatPersonalGreeting(14, '  Joseph  ')).toBe('Good afternoon, Joseph');
+    expect(formatPersonalGreeting(21, 'Thérèse')).toBe('Good evening, Thérèse');
+    expect(formatPersonalGreeting(9, '', 'Clara Vega')).toBe('Good morning, Clara');
+    expect(formatPersonalGreeting(15, '', null)).toBe('Good afternoon');
+    expect(formatPersonalGreeting(22, '   ', '   ')).toBe('Good evening');
+  });
+});
+
+describe('AccountAvatarLink', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders 1-2 uppercase initials with >= 44x44px tap target and falls back to profile icon when blank', () => {
+    const { rerender } = render(
+      <AccountAvatarLink firstName="Maria" lastName="Santos" displayName="Maria Santos" />,
+    );
+
+    const link = screen.getByRole('link', { name: 'Account and settings for Maria Santos' });
+    expect(link).toHaveAttribute('href', '/account');
+    expect(link).toHaveClass('h-11', 'w-11', 'min-h-[44px]', 'min-w-[44px]');
+    expect(screen.getByTestId('account-avatar-initials')).toHaveTextContent('MS');
+    expect(screen.queryByTestId('account-avatar-fallback')).not.toBeInTheDocument();
+
+    rerender(<AccountAvatarLink firstName="Elena" lastName="" displayName={null} />);
+    expect(screen.getByRole('link', { name: 'Account and settings for Elena' })).toBeInTheDocument();
+    expect(screen.getByTestId('account-avatar-initials')).toHaveTextContent('E');
+
+    rerender(<AccountAvatarLink firstName="" lastName="" displayName={null} />);
+    expect(screen.getByRole('link', { name: 'Account and settings' })).toBeInTheDocument();
+    expect(screen.queryByTestId('account-avatar-initials')).not.toBeInTheDocument();
+    expect(screen.getByTestId('account-avatar-fallback')).toBeInTheDocument();
   });
 });

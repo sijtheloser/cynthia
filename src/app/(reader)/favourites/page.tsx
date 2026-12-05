@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
+import { AccountAvatarLink } from '@/components/reader/AccountAvatarLink';
 import { FavouriteSaintCard } from '@/components/reader/FavouriteButton';
 import { SignInGate } from '@/components/reader/SignInGate';
 import { getCurrentUser } from '@/lib/auth/guards';
 import { loadFavouritesPageData } from '@/lib/saints/novena-queries';
+import { loadReaderProfileIdentity } from '@/lib/saints/queries';
 import { resolveLocalCalendarParts } from '@/lib/saints/rotation';
 
 export const dynamic = 'force-dynamic';
@@ -47,7 +49,10 @@ export default async function FavouritesPage() {
     day: localNow.day,
   };
 
-  const { items, todaySaint } = await loadFavouritesPageData(supabase, user.id, activeDate);
+  const [{ items, todaySaint }, profileIdentity] = await Promise.all([
+    loadFavouritesPageData(supabase, user.id, activeDate),
+    loadReaderProfileIdentity(supabase, user.id),
+  ]);
 
   return (
     <main className="px-5 pt-5 pb-[calc(var(--tabbar-h)+32px+var(--safe-bottom))] space-y-5">
@@ -67,30 +72,11 @@ export default async function FavouritesPage() {
           ) : null}
         </div>
 
-        <Link
-          href="/account"
-          aria-label="Account and settings"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full border transition active:scale-[0.97]"
-          style={{
-            background: 'var(--surface)',
-            borderColor: 'var(--line)',
-            color: 'var(--ink)',
-          }}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className="h-5 w-5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.9}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="8.5" r="3.5" />
-            <path d="M5.5 19.5c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5" />
-          </svg>
-        </Link>
+        <AccountAvatarLink
+          firstName={profileIdentity.firstName}
+          lastName={profileIdentity.lastName}
+          displayName={profileIdentity.displayName}
+        />
       </header>
 
       {items.length > 0 ? (

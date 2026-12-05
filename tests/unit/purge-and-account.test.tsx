@@ -8,6 +8,8 @@ const mockReplace = vi.fn();
 const mockRefresh = vi.fn();
 const mockSignOut = vi.fn();
 const mockUpdatePreferences = vi.fn();
+const mockUpdateProfileNames = vi.fn();
+const mockChangePassword = vi.fn();
 const mockDeleteAccount = vi.fn();
 
 vi.mock('next/navigation', () => ({
@@ -27,6 +29,8 @@ vi.mock('@/lib/supabase/client', () => ({
 
 vi.mock('@/app/(reader)/account/actions', () => ({
   updatePreferencesAction: (...args: unknown[]) => mockUpdatePreferences(...args),
+  updateProfileNamesAction: (...args: unknown[]) => mockUpdateProfileNames(...args),
+  changePasswordAction: (...args: unknown[]) => mockChangePassword(...args),
   deleteMyAccountAction: (...args: unknown[]) => mockDeleteAccount(...args),
 }));
 
@@ -83,10 +87,18 @@ describe('purgeClientSessionData', () => {
 
 describe('AccountSettings', () => {
   beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', '');
     mockReplace.mockReset();
     mockRefresh.mockReset();
     mockSignOut.mockReset().mockResolvedValue({ error: null });
     mockUpdatePreferences.mockReset().mockResolvedValue({ ok: true, readerStep: 2, themePref: 'dark' });
+    mockUpdateProfileNames.mockReset().mockResolvedValue({
+      ok: true,
+      firstName: 'Clara',
+      lastName: 'Vega',
+      displayName: 'Clara Vega',
+    });
+    mockChangePassword.mockReset().mockResolvedValue({ ok: true });
     mockDeleteAccount.mockReset().mockResolvedValue({ ok: true });
     vi.stubGlobal('caches', { keys: vi.fn().mockResolvedValue([]), delete: vi.fn() });
     vi.stubGlobal('localStorage', {
@@ -100,6 +112,7 @@ describe('AccountSettings', () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
 
@@ -156,5 +169,107 @@ describe('AccountSettings', () => {
       expect(mockReplace).toHaveBeenCalledWith('/login');
       expect(mockRefresh).toHaveBeenCalled();
     });
+  });
+
+  it('edits First Name & Last Name, updates displayed profile name, and calls router.refresh', async () => {
+    render(
+      <AccountSettings
+        userId="u1"
+        email="maria@example.com"
+        firstName="Maria"
+        lastName="Santos"
+        displayName="Maria Santos"
+        role="user"
+        initialReaderStep={1}
+        initialThemePref="system"
+      />,
+    );
+
+    expect(screen.getByText('Maria Santos')).toBeInTheDocument();
+    const saveBtn = screen.getByRole('button', { name: 'Save name' });
+    expect(saveBtn).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Clara' } });
+    fireEvent.change(screen.getByLabelText('Last Name'), { target: { value: 'Vega' } });
+    expect(saveBtn).toBeEnabled();
+
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(mockUpdateProfileNames).toHaveBeenCalledWith({
+        firstName: 'Clara',
+        lastName: 'Vega',
+      });
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    expect(screen.getByText('Clara Vega')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Your name has been updated.');
+  });
+
+  it('expands collapsible Change Password, enforces 4-rule PasswordChecklist, handles errors, and collapses on success', async () => {
+    mockChangePassword
+      .mockResolvedValueOnce({ ok: false, error: 'Current password is incorrect.' })
+      .mockResolvedValueOnce({ ok: true });
+
+    render(
+      <AccountSettings
+        userId="u1"
+        email="maria@example.com"
+        firstName="Maria"
+        lastName="Santos"
+        displayName="Maria Santos"
+        role="user"
+        initialReaderStep={1}
+        initialThemePref="system"
+      />,
+    );
+
+    const toggleBtn = screen.getByRole('button', { name: /change password/i });
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
+
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+
+    const currentPwInput = screen.getByLabelText('Current password') as HTMLInputElement;
+    const currentToggle = screen.getByRole('button', { name: 'Show current password' });
+    expect(currentToggle).toHaveClass('min-h-[44px]', 'min-w-[44px]');
+    fireEvent.click(currentToggle);
+    expect(currentPwInput.type).toBe('text');
+
+    const updateBtn = screen.getByRole('button', { name: 'Update password' });
+    expect(updateBtn).toBeDisabled();
+
+    fireEvent.change(currentPwInput, { target: { value: 'WrongPass1' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'weak' } });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'weak' } });
+    expect(updateBtn).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'Saintly2027' } });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'Saintly2027' },
+    });
+    expect(updateBtn).toBeEnabled();
+
+    fireEvent.click(updateBtn);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Current password is incorrect.');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.change(currentPwInput, { target: { value: 'Saintly2026' } });
+    fireEvent.click(updateBtn);
+
+    await waitFor(() => {
+      expect(mockChangePassword).toHaveBeenLastCalledWith({
+        currentPassword: 'Saintly2026',
+        password: 'Saintly2027',
+        confirmPassword: 'Saintly2027',
+      });
+    });
+
+    expect(screen.getByRole('status')).toHaveTextContent('Password updated successfully.');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
   });
 });

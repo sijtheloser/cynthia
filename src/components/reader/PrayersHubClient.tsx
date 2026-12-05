@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { AccountAvatarLink } from '@/components/reader/AccountAvatarLink';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
 import {
   groupAndFilterSaintPrayers,
@@ -9,13 +10,14 @@ import {
   type PrayersHubData,
   type SaintNovenaCatalogItem,
 } from '@/lib/saints/prayer-queries';
-import type { DailyPrayerCategory } from '@/lib/saints/queries';
+import type { DailyPrayerCategory, ReaderProfileIdentity } from '@/lib/saints/queries';
 
 export type PrayersHubTab = 'daily' | 'novenas' | 'saints';
 
 export interface PrayersHubClientProps {
   data: PrayersHubData;
   initialTab?: PrayersHubTab;
+  profileIdentity?: ReaderProfileIdentity;
 }
 
 const DAILY_SECTIONS: readonly { category: DailyPrayerCategory; heading: string }[] = [
@@ -44,7 +46,11 @@ function getNovenaStatusLabel(item: SaintNovenaCatalogItem): string {
   return item.whenPrayed?.trim() || 'Nine days of prayer';
 }
 
-export function PrayersHubClient({ data, initialTab = 'daily' }: PrayersHubClientProps) {
+export function PrayersHubClient({
+  data,
+  initialTab = 'daily',
+  profileIdentity,
+}: PrayersHubClientProps) {
   const [activeTab, setActiveTab] = useState<PrayersHubTab>(initialTab);
   const [query, setQuery] = useState('');
   const [browseExpandedMap, setBrowseExpandedMap] = useState<Record<string, boolean>>({});
@@ -112,30 +118,11 @@ export function PrayersHubClient({ data, initialTab = 'daily' }: PrayersHubClien
           </p>
         </div>
 
-        <Link
-          href="/account"
-          aria-label="Account and settings"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full border transition active:scale-[0.97]"
-          style={{
-            background: 'var(--surface)',
-            borderColor: 'var(--line)',
-            color: 'var(--ink)',
-          }}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className="h-5 w-5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.9}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="8.5" r="3.5" />
-            <path d="M5.5 19.5c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5" />
-          </svg>
-        </Link>
+        <AccountAvatarLink
+          firstName={profileIdentity?.firstName}
+          lastName={profileIdentity?.lastName}
+          displayName={profileIdentity?.displayName}
+        />
       </header>
 
       <div

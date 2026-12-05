@@ -55,9 +55,11 @@ function createMockServerSupabase(overrides?: {
   signInWithOtp?: ReturnType<typeof vi.fn>;
   verifyOtp?: ReturnType<typeof vi.fn>;
   getUser?: ReturnType<typeof vi.fn>;
+  updateUser?: ReturnType<typeof vi.fn>;
 }) {
   const signInWithOtp = overrides?.signInWithOtp ?? vi.fn().mockResolvedValue({ data: {}, error: null });
   const verifyOtp = overrides?.verifyOtp ?? vi.fn().mockResolvedValue({ data: {}, error: null });
+  const updateUser = overrides?.updateUser ?? vi.fn().mockResolvedValue({ data: { user: {} }, error: null });
   const getUser =
     overrides?.getUser ??
     vi.fn().mockResolvedValue({
@@ -77,12 +79,14 @@ function createMockServerSupabase(overrides?: {
         signInWithOtp,
         verifyOtp,
         getUser,
+        updateUser,
       },
     },
     spies: {
       signInWithOtp,
       verifyOtp,
       getUser,
+      updateUser,
     },
   };
 }
@@ -493,11 +497,13 @@ describe('registration server actions', () => {
       error: 'Please verify your email address with the 6-digit code first.',
     });
 
+    const alreadyConfiguredServer = createMockServerSupabase();
     const alreadyConfiguredAdmin = createMockAdminSupabase({
       existingProfile: { password_configured: true },
     });
     mocks.createAdminSupabaseClient.mockReturnValueOnce(alreadyConfiguredAdmin.client);
     mocks.getCurrentUser.mockResolvedValueOnce({
+      supabase: alreadyConfiguredServer.client,
       user: {
         id: '11111111-1111-4111-8111-111111111111',
         email: 'maria@example.com',
@@ -515,7 +521,7 @@ describe('registration server actions', () => {
       ok: false,
       error: 'Your account is already set up. Manage your password in Account settings.',
     });
-    expect(alreadyConfiguredAdmin.spies.updateUserById).not.toHaveBeenCalled();
+    expect(alreadyConfiguredServer.spies.updateUser).not.toHaveBeenCalled();
   });
 
   it('completes registration: updates auth password, profile fields, promotes initial admin, and revalidates paths', async () => {
@@ -524,7 +530,11 @@ describe('registration server actions', () => {
       email: 'maria@example.com',
       email_confirmed_at: '2026-04-12T10:00:00.000Z',
     };
-    mocks.getCurrentUser.mockResolvedValueOnce({ user: verifiedUser });
+    const serverSupabase = createMockServerSupabase();
+    mocks.getCurrentUser.mockResolvedValueOnce({
+      supabase: serverSupabase.client,
+      user: verifiedUser,
+    });
 
     const admin = createMockAdminSupabase({
       existingProfile: { password_configured: false },
@@ -540,9 +550,9 @@ describe('registration server actions', () => {
     });
 
     expect(result).toEqual({ ok: true, redirectTo: '/saints/joseph' });
-    expect(admin.spies.updateUserById).toHaveBeenCalledWith(verifiedUser.id, {
+    expect(serverSupabase.spies.updateUser).toHaveBeenCalledWith({
       password: 'Password1',
-      user_metadata: {
+      data: {
         first_name: 'Maria',
         last_name: 'Santos',
         full_name: 'Maria Santos',
@@ -616,7 +626,7 @@ describe('RegisterForm UI flow', () => {
       email: 'maria@example.com',
       email_confirmed_at: '2026-04-12T10:00:00.000Z',
     };
-    mocks.getCurrentUser.mockResolvedValue({ user: verifiedUser });
+    mocks.getCurrentUser.mockResolvedValue({ supabase: serverSupabase.client, user: verifiedUser });
     const admin = createMockAdminSupabase({ existingProfile: { password_configured: false } });
     mocks.createAdminSupabaseClient.mockReturnValue(admin.client);
 

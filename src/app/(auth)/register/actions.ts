@@ -191,7 +191,7 @@ export async function verifyRegistrationCodeAction(
 export async function completeRegistrationAction(
   rawInput: unknown,
 ): Promise<CompleteRegistrationResult> {
-  const { user } = await getCurrentUser();
+  const { supabase, user } = await getCurrentUser();
   if (!user || !user.email_confirmed_at) {
     return {
       ok: false,
@@ -234,9 +234,9 @@ export async function completeRegistrationAction(
   const displayName = formatFullName(firstName, lastName);
   const safeTarget = safeNextPath(nextPath);
 
-  const { error: authUpdateError } = await adminClient.auth.admin.updateUserById(user.id, {
+  const { error: authUpdateError } = await supabase.auth.updateUser({
     password,
-    user_metadata: {
+    data: {
       first_name: firstName,
       last_name: lastName,
       full_name: displayName,
@@ -245,7 +245,7 @@ export async function completeRegistrationAction(
 
   if (authUpdateError) {
     console.error(
-      'completeRegistrationAction updateUserById failed',
+      'completeRegistrationAction updateUser failed',
       authUpdateError.code ?? authUpdateError.status ?? 'unknown',
     );
     return {

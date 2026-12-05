@@ -5,6 +5,7 @@ import { SignInGate } from '@/components/reader/SignInGate';
 import { getCurrentUser } from '@/lib/auth/guards';
 import { safeNextPath } from '@/lib/auth/safe-next-path';
 import { loadPrayersHubData } from '@/lib/saints/prayer-queries';
+import { loadReaderProfileIdentity } from '@/lib/saints/queries';
 import { resolveLocalCalendarParts } from '@/lib/saints/rotation';
 
 export const dynamic = 'force-dynamic';
@@ -61,7 +62,16 @@ export default async function PrayersPage({ searchParams }: PrayersPageProps) {
     day: localNow.day,
   };
 
-  const data = await loadPrayersHubData(supabase, user.id, activeDate);
+  const [data, profileIdentity] = await Promise.all([
+    loadPrayersHubData(supabase, user.id, activeDate),
+    loadReaderProfileIdentity(supabase, user.id),
+  ]);
 
-  return <PrayersHubClient data={data} initialTab={parsedTab ?? 'daily'} />;
+  return (
+    <PrayersHubClient
+      data={data}
+      initialTab={parsedTab ?? 'daily'}
+      profileIdentity={profileIdentity}
+    />
+  );
 }

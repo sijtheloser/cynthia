@@ -195,7 +195,7 @@ export async function verifyPasswordResetCodeAction(
 export async function completePasswordResetAction(
   rawInput: unknown,
 ): Promise<CompletePasswordResetResult> {
-  const { user } = await getCurrentUser();
+  const { supabase, user } = await getCurrentUser();
   if (!user || !user.email_confirmed_at) {
     return {
       ok: false,
@@ -215,13 +215,21 @@ export async function completePasswordResetAction(
   const safeTarget = safeNextPath(nextPath);
   const adminClient = createAdminSupabaseClient();
 
-  const { error: authUpdateError } = await adminClient.auth.admin.updateUserById(user.id, {
+  const { error: authUpdateError } = await supabase.auth.updateUser({
     password,
   });
 
   if (authUpdateError) {
+    const message = authUpdateError.message ?? '';
+    if (authUpdateError.code === 'same_password' || /different from the old password/i.test(message)) {
+      return {
+        ok: false,
+        error: 'Please choose a new password that is different from your previous password.',
+      };
+    }
+
     console.error(
-      'completePasswordResetAction updateUserById failed',
+      'completePasswordResetAction updateUser failed',
       authUpdateError.code ?? authUpdateError.status ?? 'unknown',
     );
     return {

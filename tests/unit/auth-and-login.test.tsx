@@ -64,6 +64,7 @@ function createMockServerSupabase(overrides?: {
   verifyOtp?: ReturnType<typeof vi.fn>;
   exchangeCodeForSession?: ReturnType<typeof vi.fn>;
   getUser?: ReturnType<typeof vi.fn>;
+  updateUser?: ReturnType<typeof vi.fn>;
   profile?: { password_configured: boolean } | null;
 }) {
   const signInWithPassword =
@@ -73,6 +74,8 @@ function createMockServerSupabase(overrides?: {
   const verifyOtp = overrides?.verifyOtp ?? vi.fn().mockResolvedValue({ data: {}, error: null });
   const exchangeCodeForSession =
     overrides?.exchangeCodeForSession ?? vi.fn().mockResolvedValue({ data: {}, error: null });
+  const updateUser =
+    overrides?.updateUser ?? vi.fn().mockResolvedValue({ data: { user: {} }, error: null });
   const getUser =
     overrides?.getUser ??
     vi.fn().mockResolvedValue({
@@ -102,6 +105,7 @@ function createMockServerSupabase(overrides?: {
         verifyOtp,
         exchangeCodeForSession,
         getUser,
+        updateUser,
       },
       from,
     },
@@ -111,6 +115,7 @@ function createMockServerSupabase(overrides?: {
       verifyOtp,
       exchangeCodeForSession,
       getUser,
+      updateUser,
       from,
       select,
       selectEq,
@@ -860,7 +865,7 @@ describe('forgot-password server actions', () => {
     });
   });
 
-  it('completes password reset via service_role, sets password_configured = true, promotes admin, and revalidates paths', async () => {
+  it('completes password reset preserving session via updateUser, maps same_password, sets password_configured = true, promotes admin, and revalidates paths', async () => {
     mocks.getCurrentUser.mockResolvedValueOnce({ user: null });
     expect(
       await completePasswordResetAction({
@@ -877,14 +882,41 @@ describe('forgot-password server actions', () => {
       email: 'maria@example.com',
       email_confirmed_at: '2026-04-12T10:00:00.000Z',
     };
-    mocks.getCurrentUser.mockResolvedValueOnce({ user: verifiedUser });
+    const weakServer = createMockServerSupabase();
+    mocks.getCurrentUser.mockResolvedValueOnce({ supabase: weakServer.client, user: verifiedUser });
     const weakPw = await completePasswordResetAction({
       password: 'weak',
       confirmPassword: 'weak',
     });
     expect(weakPw.ok).toBe(false);
 
-    mocks.getCurrentUser.mockResolvedValueOnce({ user: verifiedUser });
+    const samePwServer = createMockServerSupabase({
+      updateUser: vi.fn().mockResolvedValue({
+        data: {},
+        error: {
+          code: 'same_password',
+          message: 'New password should be different from the old password.',
+        },
+      }),
+    });
+    mocks.getCurrentUser.mockResolvedValueOnce({
+      supabase: samePwServer.client,
+      user: verifiedUser,
+    });
+    const samePwAdmin = createMockAdminSupabase();
+    mocks.createAdminSupabaseClient.mockReturnValueOnce(samePwAdmin.client);
+    expect(
+      await completePasswordResetAction({
+        password: 'NewPassword1',
+        confirmPassword: 'NewPassword1',
+      }),
+    ).toEqual({
+      ok: false,
+      error: 'Please choose a new password that is different from your previous password.',
+    });
+
+    const okServer = createMockServerSupabase();
+    mocks.getCurrentUser.mockResolvedValueOnce({ supabase: okServer.client, user: verifiedUser });
     const admin = createMockAdminSupabase();
     mocks.createAdminSupabaseClient.mockReturnValueOnce(admin.client);
 
@@ -895,7 +927,7 @@ describe('forgot-password server actions', () => {
     });
 
     expect(res).toEqual({ ok: true, redirectTo: '/saints/therese' });
-    expect(admin.spies.updateUserById).toHaveBeenCalledWith(verifiedUser.id, {
+    expect(okServer.spies.updateUser).toHaveBeenCalledWith({
       password: 'NewPassword1',
     });
     expect(admin.spies.update).toHaveBeenCalledWith({ password_configured: true });
@@ -949,7 +981,7 @@ describe('ForgotPasswordForm UI', () => {
       email: 'maria@example.com',
       email_confirmed_at: '2026-04-12T10:00:00.000Z',
     };
-    mocks.getCurrentUser.mockResolvedValue({ user: verifiedUser });
+    mocks.getCurrentUser.mockResolvedValue({ supabase: serverSupabase.client, user: verifiedUser });
     const admin = createMockAdminSupabase();
     mocks.createAdminSupabaseClient.mockReturnValue(admin.client);
 

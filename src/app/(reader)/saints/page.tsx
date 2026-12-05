@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 import { SaintsLibraryClient } from '@/components/reader/SaintsLibraryClient';
 import { SignInGate } from '@/components/reader/SignInGate';
 import { getCurrentUser } from '@/lib/auth/guards';
-import { loadSaintsLibraryData } from '@/lib/saints/queries';
+import { loadReaderProfileIdentity, loadSaintsLibraryData } from '@/lib/saints/queries';
 import { resolveLocalCalendarParts } from '@/lib/saints/rotation';
 
 export const dynamic = 'force-dynamic';
@@ -46,13 +46,17 @@ export default async function SaintsLibraryPage() {
     day: localNow.day,
   };
 
-  const data = await loadSaintsLibraryData(supabase, user.id);
+  const [data, profileIdentity] = await Promise.all([
+    loadSaintsLibraryData(supabase, user.id),
+    loadReaderProfileIdentity(supabase, user.id),
+  ]);
 
   return (
     <SaintsLibraryClient
       saints={data.saints}
       favouriteSaintIds={data.favouriteSaintIds}
       activeDate={activeDate}
+      profileIdentity={profileIdentity}
     />
   );
 }

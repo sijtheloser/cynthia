@@ -34,6 +34,15 @@ test.describe('Reader navigation, search, prayer reader, novena tracker, and fav
 
     await signInViaMagicLinkCallback(page, user.email, '/');
 
+    // Verify personalized greeting and >= 44x44px initials badge on Today
+    await expect(page.getByText(/Good (morning|afternoon|evening), Maria/i)).toBeVisible();
+    const todayAvatar = page.getByRole('link', { name: 'Account and settings for Maria Santos' });
+    await expect(todayAvatar.getByTestId('account-avatar-initials')).toHaveText('MS');
+    const avatarBox = await todayAvatar.boundingBox();
+    expect(avatarBox).not.toBeNull();
+    expect(avatarBox!.width).toBeGreaterThanOrEqual(44);
+    expect(avatarBox!.height).toBeGreaterThanOrEqual(44);
+
     // 1. Verify 320x568 responsiveness with all 4 bottom tabs and zero horizontal overflow
     await page.setViewportSize({ width: 320, height: 568 });
     const mainNav = page.getByRole('navigation', { name: 'Main' });
@@ -49,6 +58,11 @@ test.describe('Reader navigation, search, prayer reader, novena tracker, and fav
     await page.setViewportSize({ width: 390, height: 844 });
     await mainNav.getByRole('link', { name: 'Saints' }).click();
     await page.waitForURL((url) => url.pathname === '/saints');
+    await expect(
+      page
+        .getByRole('link', { name: 'Account and settings for Maria Santos' })
+        .getByTestId('account-avatar-initials'),
+    ).toHaveText('MS');
 
     const searchInput = page.getByLabel('Search saints by name, feast day, or patronage');
     await searchInput.fill('lost');
@@ -61,6 +75,11 @@ test.describe('Reader navigation, search, prayer reader, novena tracker, and fav
     // 3. Navigate to /prayers, switch tabs, and verify The Angelus rubrics & reader scale
     await mainNav.getByRole('link', { name: 'Prayers' }).click();
     await page.waitForURL((url) => url.pathname === '/prayers');
+    await expect(
+      page
+        .getByRole('link', { name: 'Account and settings for Maria Santos' })
+        .getByTestId('account-avatar-initials'),
+    ).toHaveText('MS');
 
     await expect(page.getByRole('tabpanel', { name: 'Daily' })).toBeVisible();
     await page.getByRole('tab', { name: 'Novenas' }).click();
@@ -138,6 +157,11 @@ test.describe('Reader navigation, search, prayer reader, novena tracker, and fav
 
     await mainNav.locator('a[href="/favourites"]').click();
     await page.waitForURL((url) => url.pathname === '/favourites');
+    await expect(
+      page
+        .getByRole('link', { name: 'Account and settings for Maria Santos' })
+        .getByTestId('account-avatar-initials'),
+    ).toHaveText('MS');
     await expect(page.getByRole('heading', { name: 'Saint Joseph', exact: true })).toBeVisible();
   });
 });

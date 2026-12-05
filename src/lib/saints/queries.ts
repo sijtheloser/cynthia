@@ -201,6 +201,53 @@ export function getGreetingForHour(hour: number): string {
   return 'Good evening';
 }
 
+export function formatPersonalGreeting(
+  hour: number,
+  firstName?: string | null,
+  fallbackDisplayName?: string | null,
+): string {
+  const base = getGreetingForHour(hour);
+  const trimmedFirst = firstName?.trim() ?? '';
+  if (trimmedFirst) {
+    return `${base}, ${trimmedFirst}`;
+  }
+
+  const fallbackFirst = fallbackDisplayName?.trim().split(/\s+/)[0] ?? '';
+  if (fallbackFirst) {
+    return `${base}, ${fallbackFirst}`;
+  }
+
+  return base;
+}
+
+export interface ReaderProfileIdentity {
+  firstName: string;
+  lastName: string;
+  displayName: string | null;
+}
+
+export async function loadReaderProfileIdentity(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+): Promise<ReaderProfileIdentity> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('first_name, last_name, display_name')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (error) {
+    console.error('loadReaderProfileIdentity failed', error.code);
+    return { firstName: '', lastName: '', displayName: null };
+  }
+
+  return {
+    firstName: data?.first_name?.trim() ?? '',
+    lastName: data?.last_name?.trim() ?? '',
+    displayName: data?.display_name?.trim() || null,
+  };
+}
+
 interface JoinedNovenaRow {
   saint_id: string;
   completed_days: boolean[];

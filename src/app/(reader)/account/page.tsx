@@ -9,7 +9,7 @@ export default async function AccountPage() {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('email, display_name, role, reader_step, theme_pref')
+    .select('email, first_name, last_name, display_name, role, reader_step, theme_pref')
     .eq('id', user.id)
     .maybeSingle();
 
@@ -37,6 +37,8 @@ export default async function AccountPage() {
       <AccountSettings
         userId={user.id}
         email={profile?.email || user.email || ''}
+        firstName={profile?.first_name ?? ''}
+        lastName={profile?.last_name ?? ''}
         displayName={profile?.display_name ?? null}
         role={role}
         initialReaderStep={profile?.reader_step ?? 1}

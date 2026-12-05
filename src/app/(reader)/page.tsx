@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
+import { AccountAvatarLink } from '@/components/reader/AccountAvatarLink';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
 import { LandingPage } from '@/components/reader/LandingPage';
 import { getCurrentUser } from '@/lib/auth/guards';
@@ -8,6 +9,8 @@ import { safeNextPath } from '@/lib/auth/safe-next-path';
 import { formatFeastLabel, getSaintTeaser, stripSaintHonorific } from '@/lib/saints/format';
 import {
   formatCountdownLabel,
+  formatPersonalGreeting,
+  loadReaderProfileIdentity,
   loadTodayScreenData,
   type DailyPrayerCategory,
 } from '@/lib/saints/queries';
@@ -75,10 +78,18 @@ export default async function TodayPage({ searchParams }: TodayPageProps) {
     day: localNow.day,
   };
 
-  const data = await loadTodayScreenData(supabase, user.id, activeDate, localNow.hour);
+  const [data, profileIdentity] = await Promise.all([
+    loadTodayScreenData(supabase, user.id, activeDate, localNow.hour),
+    loadReaderProfileIdentity(supabase, user.id),
+  ]);
   const { hero, isFeast, coFeastSaints, dailyPrayerShortcut, activeNovenas, upcomingFeasts } = data;
   const favouriteSet = new Set(data.favouriteSaintIds);
   const heroShortName = hero ? stripSaintHonorific(hero.name) : '';
+  const personalGreeting = formatPersonalGreeting(
+    localNow.hour,
+    profileIdentity.firstName,
+    profileIdentity.displayName,
+  );
 
   return (
     <main className="px-5 pt-5 pb-[calc(var(--tabbar-h)+32px+var(--safe-bottom))] space-y-6">
@@ -109,34 +120,15 @@ export default async function TodayPage({ searchParams }: TodayPageProps) {
             </div>
           </div>
 
-          <Link
-            href="/account"
-            aria-label="Account and settings"
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full border transition active:scale-[0.97]"
-            style={{
-              background: 'var(--surface)',
-              borderColor: 'var(--line)',
-              color: 'var(--ink)',
-            }}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              className="h-5 w-5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.9}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="8.5" r="3.5" />
-              <path d="M5.5 19.5c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5" />
-            </svg>
-          </Link>
+          <AccountAvatarLink
+            firstName={profileIdentity.firstName}
+            lastName={profileIdentity.lastName}
+            displayName={profileIdentity.displayName}
+          />
         </header>
 
         <section className="space-y-1">
-          <p className="eyebrow">{data.greeting}</p>
+          <p className="eyebrow">{personalGreeting}</p>
           <h1
             className="font-serif-display text-[28px] font-medium leading-tight sm:text-3xl"
             style={{ color: 'var(--ink)' }}

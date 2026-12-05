@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
 import type { Database } from '@/lib/supabase/database.types';
@@ -66,25 +66,43 @@ export function createServiceClient(): SupabaseClient<Database> {
 export interface CreatedE2EUser {
   id: string;
   email: string;
+  password: string;
+  firstName: string;
+  lastName: string;
   role: 'user' | 'admin';
 }
 
 /**
- * Creates a confirmed `@example.test` user and promotes to `admin` in `profiles` when requested.
+ * Creates a confirmed `@example.test` user with First/Last Name, password, and
+ * `password_configured = true`, promoting to `admin` in `profiles` when requested.
  */
 export async function createE2EUser(options?: {
   role?: 'user' | 'admin';
   prefix?: string;
+  firstName?: string;
+  lastName?: string;
+  password?: string;
 }): Promise<CreatedE2EUser> {
   const role = options?.role ?? 'user';
   const prefix = options?.prefix ?? 'e2e';
+  const firstName = options?.firstName ?? 'Maria';
+  const lastName = options?.lastName ?? 'Santos';
+  const password = options?.password ?? 'SaintlyE2E123';
+  const displayName = `${firstName} ${lastName}`.trim();
+
   const serviceClient = createServiceClient();
   const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const email = `${prefix}-${uniqueSuffix}@example.test`;
 
   const { data, error } = await serviceClient.auth.admin.createUser({
     email,
+    password,
     email_confirm: true,
+    user_metadata: {
+      first_name: firstName,
+      last_name: lastName,
+      full_name: displayName,
+    },
   });
 
   if (error || !data.user) {
@@ -93,26 +111,33 @@ export async function createE2EUser(options?: {
 
   trackedUserIds.add(data.user.id);
 
-  if (role === 'admin') {
-    const { error: promoteError } = await serviceClient
-      .from('profiles')
-      .update({ role: 'admin' })
-      .eq('id', data.user.id);
+  const { error: profileError } = await serviceClient
+    .from('profiles')
+    .update({
+      role,
+      first_name: firstName,
+      last_name: lastName,
+      display_name: displayName,
+      password_configured: true,
+    })
+    .eq('id', data.user.id);
 
-    if (promoteError) {
-      throw new Error(`Failed to promote E2E admin profile: ${promoteError.message}`);
-    }
+  if (profileError) {
+    throw new Error(`Failed to configure E2E profile: ${profileError.message}`);
   }
 
   return {
     id: data.user.id,
     email,
+    password,
+    firstName,
+    lastName,
     role,
   };
 }
 
 /**
- * Registers an externally created user ID (for example from OTP sign-up) for cleanup.
+ * Registers an externally created user ID (for example from registration) for cleanup.
  */
 export function trackE2EUserId(userId: string): void {
   trackedUserIds.add(userId);
@@ -156,8 +181,32 @@ export async function signInViaMagicLinkCallback(
 
   await page.waitForURL(
     (url) =>
-      !url.pathname.startsWith('/auth/callback') && !url.pathname.startsWith('/login'),
+      !url.pathname.startsWith('/auth/callback') &&
+      !url.pathname.startsWith('/login') &&
+      !url.pathname.startsWith('/register'),
   );
+}
+
+/**
+ * Signs in via the real `/login` Email + Password UI (waiting for Turnstile test widget readiness).
+ */
+export async function signInWithPasswordViaUi(
+  page: Page,
+  email: string,
+  password: string,
+  nextPath?: string,
+): Promise<void> {
+  const targetUrl =
+    nextPath && nextPath !== '/' ? `/login?next=${encodeURIComponent(nextPath)}` : '/login';
+  await page.goto(targetUrl);
+  await page.getByLabel('Email address').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+
+  const submitButton = page.getByRole('button', { name: 'Sign In', exact: true });
+  await expect(submitButton).toBeEnabled({ timeout: 25_000 });
+  await submitButton.click();
+
+  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 25_000 });
 }
 
 interface MailpitListResponse {
@@ -175,12 +224,17 @@ interface MailpitMessageResponse {
 }
 
 /**
- * Polls local Mailpit REST API until the latest 6-digit SAINTLY sign-in code email arrives.
+ * Polls local Mailpit REST API until a matching 6-digit SAINTLY code email arrives,
+ * returning both the code and the Mailpit message ID (so callers can ignore stale messages).
  */
-export async function fetchLatestOtpFromMailpit(email: string): Promise<string> {
+export async function fetchLatestOtpWithIdFromMailpit(
+  email: string,
+  options?: { excludeMessageIds?: ReadonlySet<string> },
+): Promise<{ code: string; messageId: string }> {
   loadE2EEnv();
   const mailpitBaseUrl = (process.env.MAILPIT_URL ?? 'http://127.0.0.1:54324').replace(/\/+$/, '');
   const normalizedEmail = email.trim().toLowerCase();
+  const excluded = options?.excludeMessageIds;
 
   for (let attempt = 0; attempt < 30; attempt += 1) {
     const listResponse = await fetch(`${mailpitBaseUrl}/api/v1/messages`);
@@ -188,6 +242,7 @@ export async function fetchLatestOtpFromMailpit(email: string): Promise<string> 
       const listJson = (await listResponse.json()) as MailpitListResponse;
       const match = (listJson.messages ?? []).find(
         (msg) =>
+          (!excluded || !excluded.has(msg.ID)) &&
           msg.Subject === 'Your SAINTLY sign-in code' &&
           (msg.To ?? []).some((recipient) => recipient.Address?.toLowerCase() === normalizedEmail),
       );
@@ -200,7 +255,7 @@ export async function fetchLatestOtpFromMailpit(email: string): Promise<string> 
           const textCode = detailJson.Text ? /\b(\d{6})\b/.exec(detailJson.Text)?.[1] : null;
           const code = htmlCode ?? textCode ?? '';
           if (/^\d{6}$/.test(code)) {
-            return code;
+            return { code, messageId: match.ID };
           }
         }
       }
@@ -210,6 +265,17 @@ export async function fetchLatestOtpFromMailpit(email: string): Promise<string> 
   }
 
   throw new Error('Timed out waiting for 6-digit SAINTLY sign-in code in Mailpit.');
+}
+
+/**
+ * Polls local Mailpit REST API until the latest 6-digit SAINTLY sign-in code email arrives.
+ */
+export async function fetchLatestOtpFromMailpit(
+  email: string,
+  options?: { excludeMessageIds?: ReadonlySet<string> },
+): Promise<string> {
+  const { code } = await fetchLatestOtpWithIdFromMailpit(email, options);
+  return code;
 }
 
 /**
