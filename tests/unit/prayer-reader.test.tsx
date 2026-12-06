@@ -178,14 +178,34 @@ function createPrayersHubFixture(groupCount = 2): PrayersHubData {
     ],
     activeNovenas: [
       {
+        kind: 'saint',
+        key: 'saint:s-joseph',
         saintId: 's-joseph',
         saintSlug: 'joseph',
         saintName: 'Saint Joseph',
+        href: '/saints/joseph/novena',
+        title: 'Novena to Saint Joseph',
+        subtitle: 'Saint Joseph',
         novenaTitle: 'Novena to Saint Joseph',
         completedDays: [true, true, false, false, false, false, false, false, false],
         completedCount: 2,
         nextDay: 3,
         intention: 'Peace and steady work for our family',
+        updatedAt: '2026-03-15T08:00:00Z',
+      },
+    ],
+    standaloneNovenas: [
+      {
+        id: 'stn-sacred-heart',
+        slug: 'sacred-heart',
+        title: 'Novena to the Sacred Heart of Jesus',
+        subtitle: 'Devotion to the Heart of Christ',
+        whenPrayed: 'Traditionally prayed before the Solemnity of the Sacred Heart, or any nine days.',
+        sortOrder: 1,
+        completedDays: [true, false, false, false, false, false, false, false, false],
+        completedCount: 1,
+        nextDay: 2,
+        hasIntention: false,
       },
     ],
     saintNovenas: [
@@ -378,6 +398,11 @@ describe('PrayersHubClient & prayer helpers', () => {
     expect(activeBars).toHaveLength(9);
     expect(activeBars[0].style.background).toBe('var(--gold-ui)');
     expect(activeBars[2].style.background).toBe('var(--surface-2)');
+
+    expect(screen.getByRole('heading', { name: 'General Devotion Novenas' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Novena to the Sacred Heart of Jesus/i }),
+    ).toHaveAttribute('href', '/prayers/novenas/sacred-heart');
 
     expect(screen.getByRole('heading', { name: 'Saint Novenas' })).toBeInTheDocument();
     expect(screen.getByText('Rose Novena of Saint Thérèse')).toBeInTheDocument();

@@ -142,14 +142,6 @@ const DraftPortraitPathSchema = z
   )
   .transform((val) => val ?? null);
 
-const PublishedPortraitPathSchema = z
-  .string({
-    required_error: 'Upload a portrait photo before publishing.',
-    invalid_type_error: 'Upload a portrait photo before publishing.',
-  })
-  .trim()
-  .regex(PORTRAIT_UUID_PATTERN, 'Upload a portrait photo before publishing.');
-
 export const SaintPrayerInputSchema = z.object({
   slug: z
     .string()
@@ -316,7 +308,7 @@ const SaintPublishBaseSchema = z.object({
   life: z
     .array(z.string().trim().min(1, 'Life paragraphs cannot be blank.'))
     .min(1, 'Add at least one "Their life" paragraph before publishing.'),
-  portraitPath: PublishedPortraitPathSchema,
+  portraitPath: DraftPortraitPathSchema,
 });
 
 function refineCalendarAndPrayerSlugs(

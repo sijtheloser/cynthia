@@ -614,7 +614,7 @@ export function SaintForm({ mode, initialSaint }: SaintFormProps) {
                   className="font-serif-display text-2xl font-medium"
                   style={{ color: 'var(--ink)' }}
                 >
-                  Story, Feast &amp; Portrait
+                  Name, Feast &amp; Story
                 </h2>
               </div>
               <span
@@ -737,8 +737,23 @@ export function SaintForm({ mode, initialSaint }: SaintFormProps) {
             </div>
 
             <div className="space-y-2 border-t pt-4" style={{ borderColor: 'var(--line)' }}>
-              <p className="text-sm font-semibold" style={{ color: 'var(--ink)' }}>
-                Portrait Photo &amp; Focal Point
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold" style={{ color: 'var(--ink)' }}>
+                  Portrait Photo &amp; Focal Point
+                </p>
+                <span
+                  className="rounded-full px-2.5 py-0.5 text-xs font-medium"
+                  style={{
+                    background: 'var(--surface-2)',
+                    color: 'var(--muted)',
+                  }}
+                >
+                  Recommended · Optional to publish
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
+                Portraits are recommended, but optional for publishing — when omitted, SAINTLY
+                displays a Marian monogram hero cleanly in live preview and the reader.
               </p>
               <FocalPointPicker
                 name={name}

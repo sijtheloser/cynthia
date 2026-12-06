@@ -3,7 +3,11 @@ import { OfflineSyncProvider } from '@/components/reader/OfflineSyncProvider';
 import { ReaderPrefsSync, type ThemePreference } from '@/components/reader/ReaderPrefsSync';
 import { TabBar } from '@/components/reader/TabBar';
 import { getCurrentUser } from '@/lib/auth/guards';
-import { toggleFavouriteAction, toggleNovenaDayAction } from '@/lib/saints/user-actions';
+import {
+  toggleFavouriteAction,
+  toggleNovenaDayAction,
+  toggleStandaloneNovenaDayAction,
+} from '@/lib/saints/user-actions';
 
 const READER_SCALES = [0.9, 1, 1.15, 1.3] as const;
 
@@ -44,6 +48,7 @@ export default async function ReaderLayout({
       userId={user.id}
       replayFavourite={toggleFavouriteAction}
       replayNovenaDay={toggleNovenaDayAction}
+      replayStandaloneNovenaDay={toggleStandaloneNovenaDayAction}
     >
       <div className="app-shell">
         <script dangerouslySetInnerHTML={{ __html: prePaintScript }} />

@@ -9,6 +9,7 @@ import {
   type DailyPrayerCatalogItem,
   type PrayersHubData,
   type SaintNovenaCatalogItem,
+  type StandaloneNovenaCatalogItem,
 } from '@/lib/saints/prayer-queries';
 import type { DailyPrayerCategory, ReaderProfileIdentity } from '@/lib/saints/queries';
 
@@ -33,7 +34,12 @@ const HUB_TABS: readonly { id: PrayersHubTab; label: string }[] = [
   { id: 'saints', label: 'Saint Prayers' },
 ];
 
-function getNovenaStatusLabel(item: SaintNovenaCatalogItem): string {
+function getNovenaStatusLabel(
+  item: Pick<
+    SaintNovenaCatalogItem | StandaloneNovenaCatalogItem,
+    'completedCount' | 'nextDay' | 'hasIntention' | 'whenPrayed'
+  >,
+): string {
   if (item.completedCount === 9) {
     return 'Nine days · completed';
   }
@@ -237,7 +243,7 @@ export function PrayersHubClient({
 
               <ul className="space-y-3">
                 {data.activeNovenas.map((novena) => (
-                  <li key={novena.saintId} className="card-surface p-4 space-y-3">
+                  <li key={novena.key} className="card-surface p-4 space-y-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 space-y-0.5">
                         <p className="eyebrow">Day {novena.nextDay} of 9</p>
@@ -245,15 +251,15 @@ export function PrayersHubClient({
                           className="font-serif-display text-lg font-semibold leading-snug"
                           style={{ color: 'var(--ink)' }}
                         >
-                          {novena.novenaTitle}
+                          {novena.title}
                         </h3>
                         <p className="text-xs" style={{ color: 'var(--muted)' }}>
-                          {novena.saintName}
+                          {novena.subtitle}
                         </p>
                       </div>
 
                       <Link
-                        href={`/saints/${novena.saintSlug}/novena`}
+                        href={novena.href}
                         className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full px-4 text-xs font-semibold transition active:scale-[0.98]"
                         style={{
                           background: 'var(--action)',
@@ -291,6 +297,92 @@ export function PrayersHubClient({
                         &ldquo;{novena.intention}&rdquo;
                       </p>
                     ) : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {data.standaloneNovenas.length > 0 ? (
+            <section className="space-y-3" aria-label="General Devotion Novenas">
+              <h2 className="font-serif-display text-xl font-medium" style={{ color: 'var(--ink)' }}>
+                General Devotion Novenas
+              </h2>
+
+              <ul className="space-y-3">
+                {data.standaloneNovenas.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      href={`/prayers/novenas/${item.slug}`}
+                      className="card-surface block p-4 space-y-3 transition active:scale-[0.99]"
+                    >
+                      <div className="flex items-center gap-3.5">
+                        <span
+                          className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl"
+                          style={{ background: 'var(--gold-soft)', color: 'var(--gold-ui)' }}
+                          aria-hidden="true"
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            className="h-6 w-6"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={1.9}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d="M12 3c1.6 1.8 2.2 3 2.2 4.1a2.2 2.2 0 0 1-4.4 0C9.8 6 10.4 4.8 12 3Z" />
+                            <path d="M9 12h6v9H9z" />
+                            <path d="M12 9.5V12" />
+                          </svg>
+                        </span>
+
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="truncate text-xs font-medium" style={{ color: 'var(--muted)' }}>
+                            {item.subtitle?.trim() || 'General Devotion'}
+                          </p>
+                          <h3
+                            className="font-serif-display truncate text-lg font-semibold leading-snug"
+                            style={{ color: 'var(--ink)' }}
+                          >
+                            {item.title}
+                          </h3>
+                          <p className="truncate text-xs" style={{ color: 'var(--ink-soft)' }}>
+                            {getNovenaStatusLabel(item)}
+                          </p>
+                        </div>
+
+                        <svg
+                          viewBox="0 0 24 24"
+                          className="h-5 w-5 shrink-0"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={1.9}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          style={{ color: 'var(--muted)' }}
+                          aria-hidden="true"
+                        >
+                          <path d="M9 5l7 7-7 7" />
+                        </svg>
+                      </div>
+
+                      <div
+                        className="grid grid-cols-9 gap-1.5"
+                        role="img"
+                        aria-label={`${item.completedCount} of 9 days prayed`}
+                      >
+                        {item.completedDays.map((completed, index) => (
+                          <span
+                            key={index}
+                            className="h-2 rounded-full"
+                            style={{
+                              background: completed ? 'var(--gold-ui)' : 'var(--surface-2)',
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </Link>
                   </li>
                 ))}
               </ul>

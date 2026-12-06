@@ -64,7 +64,8 @@ export default async function AdminOverviewPage() {
             Curator Overview
           </h1>
           <p className="text-sm" style={{ color: 'var(--muted)' }}>
-            Publish saints, portrait focal framing, and daily prayers for your family library.
+            Publish saints, portrait focal framing, daily prayers, and standalone novenas for your
+            family library.
           </p>
         </div>
 
@@ -90,10 +91,24 @@ export default async function AdminOverviewPage() {
           >
             + Add Daily Prayer
           </Link>
+          <Link
+            href="/admin/novenas/new"
+            className="inline-flex min-h-[48px] items-center justify-center rounded-full border px-5 text-sm font-semibold transition active:scale-[0.98]"
+            style={{
+              background: 'var(--surface)',
+              borderColor: 'var(--line)',
+              color: 'var(--action-outline)',
+            }}
+          >
+            + Add Novena
+          </Link>
         </div>
       </section>
 
-      <section aria-label="Catalog counts" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <section
+        aria-label="Catalog counts"
+        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+      >
         <div className="card-surface p-4 space-y-1">
           <p className="text-xs font-semibold" style={{ color: 'var(--muted)' }}>
             Published Saints
@@ -137,6 +152,30 @@ export default async function AdminOverviewPage() {
           </p>
           <p className="font-serif-display text-3xl font-semibold" style={{ color: 'var(--ink)' }}>
             {overview.draftPrayersCount}
+          </p>
+        </div>
+
+        <div className="card-surface p-4 space-y-1">
+          <p className="text-xs font-semibold" style={{ color: 'var(--muted)' }}>
+            Published Novenas
+          </p>
+          <p className="font-serif-display text-3xl font-semibold" style={{ color: 'var(--ink)' }}>
+            {overview.publishedStandaloneNovenasCount}
+          </p>
+        </div>
+
+        <div
+          className="card-surface p-4 space-y-1"
+          style={{
+            background:
+              overview.draftStandaloneNovenasCount > 0 ? 'var(--gold-soft)' : 'var(--surface)',
+          }}
+        >
+          <p className="text-xs font-semibold" style={{ color: 'var(--gold-ink)' }}>
+            Draft Novenas
+          </p>
+          <p className="font-serif-display text-3xl font-semibold" style={{ color: 'var(--ink)' }}>
+            {overview.draftStandaloneNovenasCount}
           </p>
         </div>
       </section>
@@ -244,7 +283,7 @@ export default async function AdminOverviewPage() {
         )}
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-3">
         <section aria-label="Recent saints" className="card-surface p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-serif-display text-xl font-medium" style={{ color: 'var(--ink)' }}>
@@ -361,6 +400,66 @@ export default async function AdminOverviewPage() {
           ) : (
             <p className="text-sm" style={{ color: 'var(--muted)' }}>
               No daily prayers in the catalog yet.
+            </p>
+          )}
+        </section>
+
+        <section aria-label="Recent standalone novenas" className="card-surface p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-serif-display text-xl font-medium" style={{ color: 'var(--ink)' }}>
+              Recent Novenas
+            </h2>
+            <Link
+              href="/admin/novenas"
+              className="inline-flex min-h-[44px] items-center px-2 text-sm font-semibold"
+              style={{ color: 'var(--action-outline)' }}
+            >
+              View all
+            </Link>
+          </div>
+
+          {overview.recentStandaloneNovenas.length > 0 ? (
+            <ul className="space-y-2">
+              {overview.recentStandaloneNovenas.map((novena) => {
+                const isDraft = novena.status === 'draft';
+                return (
+                  <li key={novena.id}>
+                    <Link
+                      href={`/admin/novenas/${novena.id}`}
+                      className="flex min-h-[44px] items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 transition active:scale-[0.99]"
+                      style={{
+                        background: 'var(--surface)',
+                        borderColor: 'var(--line)',
+                      }}
+                    >
+                      <div className="min-w-0">
+                        <p
+                          className="font-serif-display truncate text-base font-medium"
+                          style={{ color: 'var(--ink)' }}
+                        >
+                          {novena.title}
+                        </p>
+                        <p className="truncate text-xs" style={{ color: 'var(--muted)' }}>
+                          {novena.when_prayed?.trim() || novena.subtitle?.trim() || `/${novena.slug}`}
+                        </p>
+                      </div>
+                      <span
+                        className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold"
+                        style={{
+                          background: isDraft ? 'var(--gold-soft)' : 'var(--surface-2)',
+                          color: isDraft ? 'var(--gold-ink)' : 'var(--ink)',
+                        }}
+                      >
+                        {isDraft ? 'Draft' : 'Published'}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm" style={{ color: 'var(--muted)' }}>
+              No standalone novenas in the catalog yet.
             </p>
           )}
         </section>

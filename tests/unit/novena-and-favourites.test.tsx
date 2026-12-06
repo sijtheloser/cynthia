@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FavouriteButton, FavouriteSaintCard } from '@/components/reader/FavouriteButton';
 import { NovenaTracker } from '@/components/reader/NovenaTracker';
 import { getReaderStepStorageKey } from '@/lib/offline/purge';
-import { loadFavouritesPageData, type FavouriteSaintItem } from '@/lib/saints/novena-queries';
+import {
+  buildStandaloneNovenaOgMetadata,
+  loadFavouritesPageData,
+  loadPublicStandaloneNovenaOgPreview,
+  type FavouriteSaintItem,
+} from '@/lib/saints/novena-queries';
 import type { Database } from '@/lib/supabase/database.types';
 
 const mockRouterRefresh = vi.fn();
@@ -17,6 +22,10 @@ const mockToggleNovenaDayAction = vi.fn();
 const mockSaveNovenaIntentionAction = vi.fn();
 const mockResetNovenaDaysAction = vi.fn();
 const mockRemoveNovenaAction = vi.fn();
+const mockToggleStandaloneNovenaDayAction = vi.fn();
+const mockSaveStandaloneNovenaIntentionAction = vi.fn();
+const mockResetStandaloneNovenaDaysAction = vi.fn();
+const mockRemoveStandaloneNovenaAction = vi.fn();
 const mockUpdateNovenaReaderStepAction = vi.fn();
 
 vi.mock('next/navigation', () => ({
@@ -39,6 +48,13 @@ vi.mock('@/lib/saints/user-actions', () => ({
   saveNovenaIntentionAction: (...args: unknown[]) => mockSaveNovenaIntentionAction(...args),
   resetNovenaDaysAction: (...args: unknown[]) => mockResetNovenaDaysAction(...args),
   removeNovenaAction: (...args: unknown[]) => mockRemoveNovenaAction(...args),
+  toggleStandaloneNovenaDayAction: (...args: unknown[]) =>
+    mockToggleStandaloneNovenaDayAction(...args),
+  saveStandaloneNovenaIntentionAction: (...args: unknown[]) =>
+    mockSaveStandaloneNovenaIntentionAction(...args),
+  resetStandaloneNovenaDaysAction: (...args: unknown[]) =>
+    mockResetStandaloneNovenaDaysAction(...args),
+  removeStandaloneNovenaAction: (...args: unknown[]) => mockRemoveStandaloneNovenaAction(...args),
   updateNovenaReaderStepAction: (...args: unknown[]) => mockUpdateNovenaReaderStepAction(...args),
 }));
 
@@ -117,6 +133,20 @@ describe('NovenaTracker', () => {
       intention: 'For my family',
     });
     mockRemoveNovenaAction.mockReset().mockResolvedValue({ ok: true });
+    mockToggleStandaloneNovenaDayAction.mockReset().mockResolvedValue({
+      ok: true,
+      completedDays: [true, false, false, false, false, false, false, false, false],
+    });
+    mockSaveStandaloneNovenaIntentionAction.mockReset().mockResolvedValue({
+      ok: true,
+      intention: 'For peace in the world',
+    });
+    mockResetStandaloneNovenaDaysAction.mockReset().mockResolvedValue({
+      ok: true,
+      completedDays: Array.from({ length: 9 }, () => false),
+      intention: 'For peace in the world',
+    });
+    mockRemoveStandaloneNovenaAction.mockReset().mockResolvedValue({ ok: true });
     mockUpdateNovenaReaderStepAction.mockReset().mockResolvedValue({ ok: true, readerStep: 2 });
 
     vi.stubGlobal('localStorage', {
@@ -289,6 +319,67 @@ describe('NovenaTracker', () => {
     });
     expect(document.documentElement.style.getPropertyValue('--reader-scale')).toBe('1.15');
     expect(setItem).toHaveBeenCalledWith(getReaderStepStorageKey(USER_ID), '2');
+  });
+
+  it('supports standalone novena target actions, back link, reset days preserving intention, and remove', async () => {
+    const standaloneNovenaId = '33333333-3333-4333-8333-333333333333';
+    const fixture = createNovenaFixture();
+
+    render(
+      <NovenaTracker
+        userId={USER_ID}
+        target={{
+          kind: 'standalone',
+          novenaId: standaloneNovenaId,
+          novenaSlug: 'sacred-heart',
+          subtitle: 'Devotion to the Heart of Christ',
+        }}
+        novena={{
+          ...fixture.novena,
+          id: standaloneNovenaId,
+          title: 'Novena to the Sacred Heart of Jesus',
+        }}
+        initialCompletedDays={[true, false, false, false, false, false, false, false, false]}
+        initialIntention="For peace in the world"
+        initialHasProgressRow
+        initialReaderStep={1}
+      />,
+    );
+
+    expect(screen.getByRole('link', { name: 'Back to Novenas' })).toHaveAttribute(
+      'href',
+      '/prayers?tab=novenas',
+    );
+    expect(screen.getByText('Devotion to the Heart of Christ')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'I prayed day 2' }));
+    await waitFor(() => {
+      expect(mockToggleStandaloneNovenaDayAction).toHaveBeenCalledWith({
+        novenaId: standaloneNovenaId,
+        novenaSlug: 'sacred-heart',
+        dayIndex: 1,
+        completed: true,
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset days' }));
+    await waitFor(() => {
+      expect(mockResetStandaloneNovenaDaysAction).toHaveBeenCalledWith({
+        novenaId: standaloneNovenaId,
+        novenaSlug: 'sacred-heart',
+      });
+    });
+    expect((screen.getByLabelText('Your private intention') as HTMLTextAreaElement).value).toBe(
+      'For peace in the world',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove novena' }));
+    await waitFor(() => {
+      expect(mockRemoveStandaloneNovenaAction).toHaveBeenCalledWith({
+        novenaId: standaloneNovenaId,
+        novenaSlug: 'sacred-heart',
+      });
+    });
   });
 });
 
@@ -522,5 +613,44 @@ describe('user-actions reset/remove invariants and loadFavouritesPageData', () =
     expect(data.items[0].hasPrayersOrNovena).toBe(true);
     expect(data.items[1].saint.slug).toBe('cuthbert');
     expect(data.items[1].hasPrayersOrNovena).toBe(false);
+  });
+
+  it('loadPublicStandaloneNovenaOgPreview & buildStandaloneNovenaOgMetadata handle published and draft/missing slugs safely', async () => {
+    const rpcMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: [
+          {
+            slug: 'sacred-heart',
+            title: 'Novena to the Sacred Heart of Jesus',
+            subtitle: 'Devotion to the Heart of Christ',
+            when_prayed: 'Any nine days.',
+          },
+        ],
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: [],
+        error: null,
+      });
+    const fakeSupabase = { rpc: rpcMock } as unknown as SupabaseClient<Database>;
+
+    const publishedPreview = await loadPublicStandaloneNovenaOgPreview(fakeSupabase, 'sacred-heart');
+    expect(rpcMock).toHaveBeenCalledWith('get_standalone_novena_og_preview', {
+      p_slug: 'sacred-heart',
+    });
+    const publishedMeta = buildStandaloneNovenaOgMetadata(publishedPreview, 'sacred-heart');
+    expect(publishedMeta.title).toBe('Novena to the Sacred Heart of Jesus');
+    expect(publishedMeta.openGraph).toMatchObject({
+      title: 'Novena to the Sacred Heart of Jesus · SAINTLY',
+      type: 'article',
+    });
+
+    const missingPreview = await loadPublicStandaloneNovenaOgPreview(fakeSupabase, 'draft-secret');
+    expect(missingPreview).toBeNull();
+    const missingMeta = buildStandaloneNovenaOgMetadata(missingPreview, 'draft-secret');
+    expect(missingMeta.robots).toEqual({ index: false });
+    expect(missingMeta.title).toBe('SAINTLY');
+    expect(String(missingMeta.description)).not.toContain('draft-secret');
   });
 });

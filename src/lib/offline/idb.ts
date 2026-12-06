@@ -76,6 +76,27 @@ export interface OfflineNovenaProgressRecord {
   updated_at: string;
 }
 
+export interface OfflineStandaloneNovenaRecord {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle: string | null;
+  when_prayed: string | null;
+  opening: string[];
+  closing: string[];
+  invocation: string;
+  days: NovenaDayEntry[];
+  sort_order: number;
+}
+
+export interface OfflineStandaloneNovenaProgressRecord {
+  novena_id: string;
+  completed_days: boolean[];
+  intention: string | null;
+  completed_at: string | null;
+  updated_at: string;
+}
+
 export interface OfflinePackPayload {
   version: 1;
   userId: string;
@@ -84,8 +105,10 @@ export interface OfflinePackPayload {
   dailyPrayers: OfflineDailyPrayerRecord[];
   saintPrayers: OfflineSaintPrayerRecord[];
   saintNovenas: OfflineSaintNovenaRecord[];
+  standaloneNovenas: OfflineStandaloneNovenaRecord[];
   favouriteSaintIds: string[];
   novenaProgress: OfflineNovenaProgressRecord[];
+  standaloneNovenaProgress: OfflineStandaloneNovenaProgressRecord[];
 }
 
 export type OfflineQueuedMutation =
@@ -107,6 +130,16 @@ export type OfflineQueuedMutation =
       dayIndex: number;
       completed: boolean;
       createdAt: number;
+    }
+  | {
+      id: string;
+      userId: string;
+      kind: 'standalone_novena_day';
+      novenaId: string;
+      novenaSlug: string;
+      dayIndex: number;
+      completed: boolean;
+      createdAt: number;
     };
 
 export type EnqueueOfflineMutationInput =
@@ -122,6 +155,14 @@ export type EnqueueOfflineMutationInput =
       kind: 'novena_day';
       saintId: string;
       saintSlug: string;
+      dayIndex: number;
+      completed: boolean;
+    }
+  | {
+      userId: string;
+      kind: 'standalone_novena_day';
+      novenaId: string;
+      novenaSlug: string;
       dayIndex: number;
       completed: boolean;
     };
@@ -244,6 +285,26 @@ function normalizeDays(raw: readonly boolean[] | null | undefined): boolean[] {
   return Array.from({ length: 9 }, (_, index) => Boolean(raw?.[index]));
 }
 
+function normalizeOfflinePack(
+  raw: Partial<OfflinePackPayload> & Pick<OfflinePackPayload, 'version' | 'userId' | 'syncedAt'>,
+): OfflinePackPayload {
+  return {
+    version: 1,
+    userId: raw.userId,
+    syncedAt: raw.syncedAt,
+    saints: Array.isArray(raw.saints) ? raw.saints : [],
+    dailyPrayers: Array.isArray(raw.dailyPrayers) ? raw.dailyPrayers : [],
+    saintPrayers: Array.isArray(raw.saintPrayers) ? raw.saintPrayers : [],
+    saintNovenas: Array.isArray(raw.saintNovenas) ? raw.saintNovenas : [],
+    standaloneNovenas: Array.isArray(raw.standaloneNovenas) ? raw.standaloneNovenas : [],
+    favouriteSaintIds: Array.isArray(raw.favouriteSaintIds) ? raw.favouriteSaintIds : [],
+    novenaProgress: Array.isArray(raw.novenaProgress) ? raw.novenaProgress : [],
+    standaloneNovenaProgress: Array.isArray(raw.standaloneNovenaProgress)
+      ? raw.standaloneNovenaProgress
+      : [],
+  };
+}
+
 /**
  * Pure helper that applies queued offline mutations onto a cached offline pack snapshot.
  */
@@ -251,17 +312,26 @@ export function applyQueuedMutationsToPack(
   pack: OfflinePackPayload,
   mutations: readonly OfflineQueuedMutation[],
 ): OfflinePackPayload {
-  const favouriteSet = new Set(pack.favouriteSaintIds);
+  const normalizedPack = normalizeOfflinePack(pack);
+  const favouriteSet = new Set(normalizedPack.favouriteSaintIds);
   const progressMap = new Map<string, OfflineNovenaProgressRecord>();
-  for (const row of pack.novenaProgress) {
+  for (const row of normalizedPack.novenaProgress) {
     progressMap.set(row.saint_id, {
       ...row,
       completed_days: normalizeDays(row.completed_days),
     });
   }
 
+  const standaloneProgressMap = new Map<string, OfflineStandaloneNovenaProgressRecord>();
+  for (const row of normalizedPack.standaloneNovenaProgress) {
+    standaloneProgressMap.set(row.novena_id, {
+      ...row,
+      completed_days: normalizeDays(row.completed_days),
+    });
+  }
+
   for (const mutation of mutations) {
-    if (mutation.userId !== pack.userId) continue;
+    if (mutation.userId !== normalizedPack.userId) continue;
 
     if (mutation.kind === 'favourite') {
       if (mutation.desiredSaved) {
@@ -273,6 +343,22 @@ export function applyQueuedMutationsToPack(
     }
 
     if (mutation.dayIndex < 0 || mutation.dayIndex > 8) continue;
+
+    if (mutation.kind === 'standalone_novena_day') {
+      const existing = standaloneProgressMap.get(mutation.novenaId);
+      const nextDays = normalizeDays(existing?.completed_days);
+      nextDays[mutation.dayIndex] = mutation.completed;
+      const nowIso = new Date().toISOString();
+      standaloneProgressMap.set(mutation.novenaId, {
+        novena_id: mutation.novenaId,
+        completed_days: nextDays,
+        intention: existing?.intention ?? null,
+        completed_at: nextDays.every(Boolean) ? existing?.completed_at ?? nowIso : null,
+        updated_at: nowIso,
+      });
+      continue;
+    }
+
     const existing = progressMap.get(mutation.saintId);
     const nextDays = normalizeDays(existing?.completed_days);
     nextDays[mutation.dayIndex] = mutation.completed;
@@ -287,18 +373,20 @@ export function applyQueuedMutationsToPack(
   }
 
   return {
-    ...pack,
+    ...normalizedPack,
     favouriteSaintIds: Array.from(favouriteSet),
     novenaProgress: Array.from(progressMap.values()),
+    standaloneNovenaProgress: Array.from(standaloneProgressMap.values()),
   };
 }
 
 export async function saveOfflinePack(pack: OfflinePackPayload): Promise<void> {
+  const normalized = normalizeOfflinePack(pack);
   await withOfflineDb<void>(
     'readwrite',
     [PACK_STORE_NAME],
     (tx) => {
-      tx.objectStore(PACK_STORE_NAME).put(pack, PACK_CURRENT_KEY);
+      tx.objectStore(PACK_STORE_NAME).put(normalized, PACK_CURRENT_KEY);
     },
     undefined,
   );
@@ -311,8 +399,10 @@ export async function readOfflinePack(): Promise<OfflinePackPayload | null> {
     (tx, setResult) => {
       const req = tx.objectStore(PACK_STORE_NAME).get(PACK_CURRENT_KEY);
       req.onsuccess = () => {
-        const value = req.result as OfflinePackPayload | undefined;
-        setResult(value && value.version === 1 ? value : null);
+        const value = req.result as
+          | (Partial<OfflinePackPayload> & Pick<OfflinePackPayload, 'version' | 'userId' | 'syncedAt'>)
+          | undefined;
+        setResult(value && value.version === 1 ? normalizeOfflinePack(value) : null);
       };
     },
     null,
@@ -326,13 +416,16 @@ function isSameCoalescedTarget(
   if (existing.userId !== incoming.userId || existing.kind !== incoming.kind) {
     return false;
   }
-  if (existing.saintId !== incoming.saintId) {
-    return false;
+  if (existing.kind === 'standalone_novena_day' && incoming.kind === 'standalone_novena_day') {
+    return existing.novenaId === incoming.novenaId && existing.dayIndex === incoming.dayIndex;
   }
   if (existing.kind === 'novena_day' && incoming.kind === 'novena_day') {
-    return existing.dayIndex === incoming.dayIndex;
+    return existing.saintId === incoming.saintId && existing.dayIndex === incoming.dayIndex;
   }
-  return existing.kind === 'favourite' && incoming.kind === 'favourite';
+  if (existing.kind === 'favourite' && incoming.kind === 'favourite') {
+    return existing.saintId === incoming.saintId;
+  }
+  return false;
 }
 
 export async function enqueueOfflineMutation(
@@ -350,16 +443,27 @@ export async function enqueueOfflineMutation(
           desiredSaved: input.desiredSaved,
           createdAt,
         }
-      : {
-          id: generateMutationId(),
-          userId: input.userId,
-          kind: 'novena_day',
-          saintId: input.saintId,
-          saintSlug: input.saintSlug,
-          dayIndex: input.dayIndex,
-          completed: input.completed,
-          createdAt,
-        };
+      : input.kind === 'standalone_novena_day'
+        ? {
+            id: generateMutationId(),
+            userId: input.userId,
+            kind: 'standalone_novena_day',
+            novenaId: input.novenaId,
+            novenaSlug: input.novenaSlug,
+            dayIndex: input.dayIndex,
+            completed: input.completed,
+            createdAt,
+          }
+        : {
+            id: generateMutationId(),
+            userId: input.userId,
+            kind: 'novena_day',
+            saintId: input.saintId,
+            saintSlug: input.saintSlug,
+            dayIndex: input.dayIndex,
+            completed: input.completed,
+            createdAt,
+          };
 
   await withOfflineDb<void>(
     'readwrite',

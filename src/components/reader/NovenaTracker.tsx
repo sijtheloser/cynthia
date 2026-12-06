@@ -9,25 +9,35 @@ import { getReaderStepStorageKey } from '@/lib/offline/purge';
 import { isRubricLine } from '@/lib/saints/format';
 import {
   removeNovenaAction,
+  removeStandaloneNovenaAction,
   resetNovenaDaysAction,
+  resetStandaloneNovenaDaysAction,
   saveNovenaIntentionAction,
+  saveStandaloneNovenaIntentionAction,
   toggleNovenaDayAction,
+  toggleStandaloneNovenaDayAction,
   updateNovenaReaderStepAction,
 } from '@/lib/saints/user-actions';
 import type { NovenaDayEntry } from '@/lib/supabase/database.types';
 
 const READER_SCALES = [0.9, 1, 1.15, 1.3] as const;
 
-export interface NovenaTrackerProps {
+export type NovenaTrackerTarget =
+  | {
+      kind: 'saint';
+      saintId: string;
+      saintSlug: string;
+      saintName: string;
+    }
+  | {
+      kind: 'standalone';
+      novenaId: string;
+      novenaSlug: string;
+      subtitle: string | null;
+    };
+
+export interface NovenaTrackerCommonProps {
   userId: string;
-  saint: {
-    id: string;
-    slug: string;
-    name: string;
-    subtitle: string | null;
-    feast_month: number;
-    feast_day: number;
-  };
   novena: {
     id: string;
     title: string;
@@ -42,6 +52,23 @@ export interface NovenaTrackerProps {
   initialHasProgressRow: boolean;
   initialReaderStep: number;
 }
+
+export type NovenaTrackerProps =
+  | (NovenaTrackerCommonProps & {
+      target: NovenaTrackerTarget;
+      saint?: never;
+    })
+  | (NovenaTrackerCommonProps & {
+      saint: {
+        id: string;
+        slug: string;
+        name: string;
+        subtitle: string | null;
+        feast_month: number;
+        feast_day: number;
+      };
+      target?: never;
+    });
 
 function clampReaderStep(step: number): number {
   if (!Number.isInteger(step)) {
@@ -63,6 +90,7 @@ function getInitialCurrentDay(days: readonly boolean[]): number {
 export function NovenaTracker({
   userId,
   saint,
+  target,
   novena,
   initialCompletedDays,
   initialIntention,
@@ -72,6 +100,12 @@ export function NovenaTracker({
   const router = useRouter();
   const { userId: contextUserId } = useOfflineSyncContext();
   const effectiveUserId = userId || contextUserId;
+  const resolvedTarget: NovenaTrackerTarget = target ?? {
+    kind: 'saint',
+    saintId: saint.id,
+    saintSlug: saint.slug,
+    saintName: saint.name,
+  };
   const normalizedInitialDays = normalizeDays(initialCompletedDays);
 
   const [completedDays, setCompletedDays] = useState<boolean[]>(normalizedInitialDays);
@@ -146,14 +180,25 @@ export function NovenaTracker({
     if (!effectiveUserId) return;
     const optimisticDays = normalizeDays(completedDays);
     optimisticDays[dayIndex] = nextCompleted;
-    await enqueueOfflineMutation({
-      userId: effectiveUserId,
-      kind: 'novena_day',
-      saintId: saint.id,
-      saintSlug: saint.slug,
-      dayIndex,
-      completed: nextCompleted,
-    });
+    if (resolvedTarget.kind === 'standalone') {
+      await enqueueOfflineMutation({
+        userId: effectiveUserId,
+        kind: 'standalone_novena_day',
+        novenaId: resolvedTarget.novenaId,
+        novenaSlug: resolvedTarget.novenaSlug,
+        dayIndex,
+        completed: nextCompleted,
+      });
+    } else {
+      await enqueueOfflineMutation({
+        userId: effectiveUserId,
+        kind: 'novena_day',
+        saintId: resolvedTarget.saintId,
+        saintSlug: resolvedTarget.saintSlug,
+        dayIndex,
+        completed: nextCompleted,
+      });
+    }
     setCompletedDays(optimisticDays);
     setHasProgressRow(true);
     setStatusMessage('Saved offline — will sync when connected.');
@@ -180,12 +225,20 @@ export function NovenaTracker({
     }
 
     try {
-      const result = await toggleNovenaDayAction({
-        saintId: saint.id,
-        saintSlug: saint.slug,
-        dayIndex: currentDay,
-        completed: nextCompleted,
-      });
+      const result =
+        resolvedTarget.kind === 'standalone'
+          ? await toggleStandaloneNovenaDayAction({
+              novenaId: resolvedTarget.novenaId,
+              novenaSlug: resolvedTarget.novenaSlug,
+              dayIndex: currentDay,
+              completed: nextCompleted,
+            })
+          : await toggleNovenaDayAction({
+              saintId: resolvedTarget.saintId,
+              saintSlug: resolvedTarget.saintSlug,
+              dayIndex: currentDay,
+              completed: nextCompleted,
+            });
 
       if (!result.ok) {
         setErrorMessage(result.error);
@@ -228,11 +281,18 @@ export function NovenaTracker({
     setStatusMessage(null);
 
     try {
-      const result = await saveNovenaIntentionAction({
-        saintId: saint.id,
-        saintSlug: saint.slug,
-        intention: intentionDraft,
-      });
+      const result =
+        resolvedTarget.kind === 'standalone'
+          ? await saveStandaloneNovenaIntentionAction({
+              novenaId: resolvedTarget.novenaId,
+              novenaSlug: resolvedTarget.novenaSlug,
+              intention: intentionDraft,
+            })
+          : await saveNovenaIntentionAction({
+              saintId: resolvedTarget.saintId,
+              saintSlug: resolvedTarget.saintSlug,
+              intention: intentionDraft,
+            });
 
       if (!result.ok) {
         setErrorMessage(result.error);
@@ -258,10 +318,16 @@ export function NovenaTracker({
     setStatusMessage(null);
 
     try {
-      const result = await resetNovenaDaysAction({
-        saintId: saint.id,
-        saintSlug: saint.slug,
-      });
+      const result =
+        resolvedTarget.kind === 'standalone'
+          ? await resetStandaloneNovenaDaysAction({
+              novenaId: resolvedTarget.novenaId,
+              novenaSlug: resolvedTarget.novenaSlug,
+            })
+          : await resetNovenaDaysAction({
+              saintId: resolvedTarget.saintId,
+              saintSlug: resolvedTarget.saintSlug,
+            });
 
       if (!result.ok) {
         setErrorMessage(result.error);
@@ -290,10 +356,16 @@ export function NovenaTracker({
     setStatusMessage(null);
 
     try {
-      const result = await removeNovenaAction({
-        saintId: saint.id,
-        saintSlug: saint.slug,
-      });
+      const result =
+        resolvedTarget.kind === 'standalone'
+          ? await removeStandaloneNovenaAction({
+              novenaId: resolvedTarget.novenaId,
+              novenaSlug: resolvedTarget.novenaSlug,
+            })
+          : await removeNovenaAction({
+              saintId: resolvedTarget.saintId,
+              saintSlug: resolvedTarget.saintSlug,
+            });
 
       if (!result.ok) {
         setErrorMessage(result.error);
@@ -327,6 +399,22 @@ export function NovenaTracker({
     .filter(Boolean);
   const openingLines = novena.opening.map((line) => line.trim()).filter(Boolean);
   const closingLines = novena.closing.map((line) => line.trim()).filter(Boolean);
+  const backHref =
+    resolvedTarget.kind === 'standalone'
+      ? '/prayers?tab=novenas'
+      : `/saints/${resolvedTarget.saintSlug}/prayers`;
+  const backLabel =
+    resolvedTarget.kind === 'standalone'
+      ? 'Back to Novenas'
+      : `Back to ${resolvedTarget.saintName} prayers`;
+  const headerSubtitle =
+    resolvedTarget.kind === 'standalone'
+      ? resolvedTarget.subtitle?.trim() || 'General Devotion'
+      : resolvedTarget.saintName;
+  const completionText =
+    resolvedTarget.kind === 'standalone'
+      ? `Novena complete · You prayed all nine days of ${novena.title}.`
+      : `Novena complete · You prayed all nine days with ${resolvedTarget.saintName}.`;
 
   return (
     <main className="pb-[calc(36px+var(--safe-bottom))]">
@@ -339,8 +427,8 @@ export function NovenaTracker({
         }}
       >
         <Link
-          href={`/saints/${saint.slug}/prayers`}
-          aria-label={`Back to ${saint.name} prayers`}
+          href={backHref}
+          aria-label={backLabel}
           className="grid h-11 w-11 min-h-[44px] min-w-[44px] place-items-center rounded-full border transition active:scale-[0.96]"
           style={{
             background: 'var(--surface)',
@@ -406,7 +494,7 @@ export function NovenaTracker({
             {novena.title}
           </h1>
           <p className="text-sm font-medium" style={{ color: 'var(--ink-soft)' }}>
-            {saint.name}
+            {headerSubtitle}
           </p>
           {novena.when_prayed ? (
             <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
@@ -522,7 +610,7 @@ export function NovenaTracker({
               Novena complete
             </p>
             <p className="text-sm font-medium leading-relaxed" style={{ color: 'var(--ink)' }}>
-              Novena complete · You prayed all nine days with {saint.name}.
+              {completionText}
             </p>
           </section>
         ) : null}

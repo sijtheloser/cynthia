@@ -11,10 +11,15 @@ test.describe('Curator /admin CMS workflows', () => {
   const createdUserIds: string[] = [];
   const createdSaintIds: string[] = [];
   const createdPrayerIds: string[] = [];
+  const createdStandaloneNovenaIds: string[] = [];
   const createdPortraitPaths: string[] = [];
 
   test.afterAll(async () => {
     const serviceClient = createServiceClient();
+
+    for (const novenaId of createdStandaloneNovenaIds) {
+      await serviceClient.from('standalone_novenas').delete().eq('id', novenaId);
+    }
 
     for (const prayerId of createdPrayerIds) {
       await serviceClient.from('daily_prayers').delete().eq('id', prayerId);
@@ -271,6 +276,152 @@ test.describe('Curator /admin CMS workflows', () => {
       expect(deletedPrayer).toBeNull();
     } finally {
       await adminContext.close();
+    }
+  });
+
+  test('desktop + mobile Standalone Novena CMS lifecycle: draft isolation, live preview, publish, slug lock, unpublish, and two-step delete', async ({
+    browser,
+  }) => {
+    const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const novenaTitle = `Novena of Peace E2E ${suffix}`;
+    const updatedTitle = `Novena of Peace Updated E2E ${suffix}`;
+    const serviceClient = createServiceClient();
+
+    const adminUser = await createE2EUser({ role: 'admin', prefix: 'admin-novena-e2e' });
+    const readerUser = await createE2EUser({ role: 'user', prefix: 'reader-novena-e2e' });
+    createdUserIds.push(adminUser.id, readerUser.id);
+
+    const adminContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const readerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const adminPage = await adminContext.newPage();
+    const readerPage = await readerContext.newPage();
+
+    try {
+      await signInViaMagicLinkCallback(readerPage, readerUser.email, '/prayers?tab=novenas');
+      await signInViaMagicLinkCallback(adminPage, adminUser.email, '/admin/novenas/new');
+
+      // Desktop >= 960px split shows both form and sticky mobile live preview
+      const editorPane = adminPage.getByTestId('standalone-novena-editor-pane');
+      const livePreview = adminPage.getByTestId('standalone-novena-live-preview');
+      await expect(editorPane).toBeVisible();
+      await expect(livePreview).toBeVisible();
+
+      // Create Draft with title and subtitle
+      await adminPage.getByLabel('Novena Title').fill(novenaTitle);
+      await adminPage.getByLabel('Subtitle (Optional)').fill('Nine days of quiet trust');
+
+      const originalSlug = await adminPage.getByLabel('URL Slug').inputValue();
+      expect(originalSlug).toMatch(/^novena-of-peace-e2e-/);
+
+      await adminPage.getByRole('button', { name: 'Save Draft' }).click();
+      await adminPage.waitForURL(/\/admin\/novenas\/[0-9a-f-]{36}$/);
+
+      const novenaId = new URL(adminPage.url()).pathname.split('/').pop()!;
+      createdStandaloneNovenaIds.push(novenaId);
+
+      const { data: savedDraft } = await serviceClient
+        .from('standalone_novenas')
+        .select('status, published_at, slug')
+        .eq('id', novenaId)
+        .single();
+      expect(savedDraft?.status).toBe('draft');
+      expect(savedDraft?.published_at).toBeNull();
+      expect(savedDraft?.slug).toBe(originalSlug);
+
+      await expect(editorPane.getByText('Draft', { exact: true })).toBeVisible();
+
+      // Draft standalone novena must NOT appear to signed-in regular readers
+      await readerPage.goto('/prayers?tab=novenas');
+      await expect(
+        readerPage.getByRole('heading', { name: 'General Devotion Novenas' }),
+      ).toBeVisible();
+      await expect(readerPage.getByText(novenaTitle)).toHaveCount(0);
+
+      const draftReaderRes = await readerPage.goto(`/prayers/novenas/${originalSlug}`);
+      expect(draftReaderRes?.status()).toBe(404);
+
+      // Switch admin viewport to mobile 390x844 and toggle Live Preview <-> Edit
+      await adminPage.setViewportSize({ width: 390, height: 844 });
+      await adminPage.getByRole('button', { name: 'Live Preview', exact: true }).click();
+      await expect(livePreview).toBeVisible();
+      await expect(livePreview.getByText(novenaTitle)).toBeVisible();
+      await expect(editorPane).toBeHidden();
+
+      await adminPage.getByRole('button', { name: 'Edit', exact: true }).click();
+      await expect(editorPane).toBeVisible();
+
+      // Complete publish requirements (opening, invocation, all 9 daily themes + reflections) and Publish
+      await adminPage
+        .getByLabel('Opening Prayer')
+        .fill('Lord Jesus Christ, grant us your peace.\n\n(Mention your intention.)');
+      await adminPage
+        .getByLabel('Final Invocation')
+        .fill('Prince of Peace, grant us your peace.');
+
+      for (let day = 1; day <= 9; day += 1) {
+        await adminPage.getByLabel(`Day ${day} Theme`).fill(`Day ${day} Peace Theme`);
+        await adminPage
+          .getByLabel(`Day ${day} Reflection`)
+          .fill(`Reflection on peace for day ${day}.`);
+      }
+
+      await adminPage.getByRole('button', { name: 'Publish', exact: true }).click();
+      await expect(editorPane.getByText('Published', { exact: true })).toBeVisible();
+      await expect(editorPane.getByText('Locked', { exact: true })).toBeVisible();
+
+      const slugInput = adminPage.getByLabel('URL Slug');
+      await expect(slugInput).toHaveAttribute('readonly', '');
+      await expect(slugInput).toHaveValue(originalSlug);
+
+      // Update title while published and verify slug stays locked & reader sees published novena
+      await adminPage.getByLabel('Novena Title').fill(updatedTitle);
+      await adminPage.getByRole('button', { name: 'Save Published Changes' }).click();
+      await expect(
+        adminPage.getByRole('status').filter({ hasText: 'Published novena changes saved.' }).first(),
+      ).toBeVisible();
+      await expect(slugInput).toHaveValue(originalSlug);
+
+      await readerPage.goto(`/prayers/novenas/${originalSlug}`);
+      await expect(
+        readerPage.getByRole('heading', { level: 1, name: updatedTitle, exact: true }),
+      ).toBeVisible();
+      await expect(readerPage.getByText('Day 1 Peace Theme')).toBeVisible();
+
+      // Unpublish -> verify published_at & slug are preserved while status returns to draft
+      await adminPage.getByRole('button', { name: 'Unpublish', exact: true }).click();
+      await expect(
+        adminPage
+          .getByRole('status')
+          .filter({
+            hasText:
+              'Novena unpublished to Draft. Its original publish date and URL slug are preserved.',
+          })
+          .first(),
+      ).toBeVisible();
+
+      const { data: unpublishedRow } = await serviceClient
+        .from('standalone_novenas')
+        .select('status, published_at, slug')
+        .eq('id', novenaId)
+        .single();
+      expect(unpublishedRow?.status).toBe('draft');
+      expect(unpublishedRow?.published_at).not.toBeNull();
+      expect(unpublishedRow?.slug).toBe(originalSlug);
+
+      // Two-step Delete -> verify DB row removed
+      await adminPage.getByRole('button', { name: 'Delete', exact: true }).click();
+      await adminPage.getByRole('button', { name: 'Confirm Delete', exact: true }).click();
+      await adminPage.waitForURL((url) => url.pathname === '/admin/novenas');
+
+      const { data: deletedNovena } = await serviceClient
+        .from('standalone_novenas')
+        .select('id')
+        .eq('id', novenaId)
+        .maybeSingle();
+      expect(deletedNovena).toBeNull();
+    } finally {
+      await adminContext.close();
+      await readerContext.close();
     }
   });
 });

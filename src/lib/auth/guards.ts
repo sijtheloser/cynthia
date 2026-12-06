@@ -72,11 +72,15 @@ export async function getCurrentUser(): Promise<{
   user: User | null;
 }> {
   const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase.auth.getUser();
-  if (error) {
+  try {
+    const { data, error } = await supabase.auth.getUser();
+    if (error) {
+      return { supabase, user: null };
+    }
+    return { supabase, user: data.user };
+  } catch {
     return { supabase, user: null };
   }
-  return { supabase, user: data.user };
 }
 
 export async function requireUser(nextPath = '/') {

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { matchesFeastQuery } from '@/lib/saints/format';
+import { SLUG_PATTERN } from '@/lib/saints/schemas';
 import {
   daysUntilFeast,
   getDailyPrayerBucket,
@@ -24,26 +25,56 @@ export interface DailyPrayerShortcutItem {
   status?: 'draft' | 'published';
 }
 
-export interface ActiveNovenaInputRow {
-  saint_id: string;
-  completed_days: boolean[] | null;
-  intention: string | null;
-  updated_at?: string;
-  saintName: string;
-  saintSlug: string;
-  novenaTitle: string;
-}
+export type ActiveNovenaInputRow =
+  | {
+      kind?: 'saint';
+      saint_id: string;
+      completed_days: boolean[] | null;
+      intention: string | null;
+      updated_at?: string;
+      saintName: string;
+      saintSlug: string;
+      novenaTitle: string;
+    }
+  | {
+      kind: 'standalone';
+      novena_id: string;
+      novenaSlug: string;
+      novenaTitle: string;
+      subtitle: string | null;
+      completed_days: boolean[] | null;
+      intention: string | null;
+      updated_at?: string;
+    };
 
-export interface ActiveNovenaItem {
-  saintId: string;
-  saintSlug: string;
-  saintName: string;
+export interface ActiveNovenaBase {
+  key: string;
+  href: string;
+  title: string;
+  subtitle: string;
   novenaTitle: string;
   completedDays: boolean[];
   completedCount: number;
   nextDay: number;
   intention: string | null;
+  updatedAt: string;
 }
+
+export interface ActiveSaintNovenaItem extends ActiveNovenaBase {
+  kind: 'saint';
+  saintId: string;
+  saintSlug: string;
+  saintName: string;
+}
+
+export interface ActiveStandaloneNovenaItem extends ActiveNovenaBase {
+  kind: 'standalone';
+  novenaId: string;
+  novenaSlug: string;
+  novenaSubtitle: string | null;
+}
+
+export type ActiveNovenaItem = ActiveSaintNovenaItem | ActiveStandaloneNovenaItem;
 
 export interface TodaySaintSummary extends RotatableSaint {
   name: string;
@@ -109,9 +140,24 @@ export function pickDailyPrayerShortcut<T extends DailyPrayerShortcutItem>(
   return common[0] ?? null;
 }
 
+function compareUpdatedAtDesc(a: string, b: string): number {
+  if (!a && !b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+
+  const parsedA = Date.parse(a);
+  const parsedB = Date.parse(b);
+  if (Number.isFinite(parsedA) && Number.isFinite(parsedB) && parsedA !== parsedB) {
+    return parsedB - parsedA;
+  }
+
+  return b.localeCompare(a);
+}
+
 /**
- * Derives active novenas shown on Today: rows with 1..8 completed days OR
- * a non-empty private intention with fewer than 9 completed days.
+ * Derives unified active novenas (saint-linked and standalone) shown on Today and Prayers:
+ * rows with 1..8 completed days OR a non-empty private intention with fewer than 9 completed days,
+ * sorted by `updatedAt` descending.
  */
 export function deriveActiveNovenas(rows: readonly ActiveNovenaInputRow[]): ActiveNovenaItem[] {
   const items: ActiveNovenaItem[] = [];
@@ -130,20 +176,48 @@ export function deriveActiveNovenas(rows: readonly ActiveNovenaInputRow[]): Acti
 
     const firstUnprayedIndex = completedDays.findIndex((done) => !done);
     const nextDay = firstUnprayedIndex === -1 ? 9 : firstUnprayedIndex + 1;
+    const updatedAt = row.updated_at?.trim() ?? '';
+
+    if (row.kind === 'standalone') {
+      const cleanSubtitle = row.subtitle?.trim() || null;
+      items.push({
+        kind: 'standalone',
+        key: `standalone:${row.novena_id}`,
+        novenaId: row.novena_id,
+        novenaSlug: row.novenaSlug,
+        novenaSubtitle: cleanSubtitle,
+        href: `/prayers/novenas/${row.novenaSlug}`,
+        title: row.novenaTitle,
+        subtitle: cleanSubtitle ?? 'General Devotion',
+        novenaTitle: row.novenaTitle,
+        completedDays,
+        completedCount,
+        nextDay,
+        intention: trimmedIntention,
+        updatedAt,
+      });
+      continue;
+    }
 
     items.push({
+      kind: 'saint',
+      key: `saint:${row.saint_id}`,
       saintId: row.saint_id,
       saintSlug: row.saintSlug,
       saintName: row.saintName,
+      href: `/saints/${row.saintSlug}/novena`,
+      title: row.novenaTitle,
+      subtitle: row.saintName,
       novenaTitle: row.novenaTitle,
       completedDays,
       completedCount,
       nextDay,
       intention: trimmedIntention,
+      updatedAt,
     });
   }
 
-  return items;
+  return items.sort((a, b) => compareUpdatedAtDesc(a.updatedAt, b.updatedAt));
 }
 
 /**
@@ -264,13 +338,33 @@ interface JoinedNovenaRow {
   };
 }
 
+interface JoinedStandaloneNovenaProgressRow {
+  novena_id: string;
+  completed_days: boolean[];
+  intention: string | null;
+  updated_at: string;
+  standalone_novenas: {
+    id: string;
+    slug: string;
+    title: string;
+    subtitle: string | null;
+    status: 'draft' | 'published';
+  };
+}
+
 export async function loadTodayScreenData(
   supabase: SupabaseClient<Database>,
   userId: string,
   activeDate: CalendarDateParts,
   hour: number,
 ): Promise<TodayScreenData> {
-  const [saintsResult, prayersResult, favouritesResult, novenasResult] = await Promise.all([
+  const [
+    saintsResult,
+    prayersResult,
+    favouritesResult,
+    novenasResult,
+    standaloneNovenasResult,
+  ] = await Promise.all([
     supabase
       .from('saints')
       .select(
@@ -297,6 +391,14 @@ export async function loadTodayScreenData(
       .eq('user_id', userId)
       .eq('saint_novenas.saints.status', 'published')
       .order('updated_at', { ascending: false }),
+    supabase
+      .from('user_standalone_novena_progress')
+      .select(
+        'novena_id, completed_days, intention, updated_at, standalone_novenas!inner(id, slug, title, subtitle, status)',
+      )
+      .eq('user_id', userId)
+      .eq('standalone_novenas.status', 'published')
+      .order('updated_at', { ascending: false }),
   ]);
 
   if (saintsResult.error) {
@@ -311,14 +413,23 @@ export async function loadTodayScreenData(
   if (novenasResult.error) {
     console.error('loadTodayScreenData novenas query failed', novenasResult.error.code);
   }
+  if (standaloneNovenasResult.error) {
+    console.error(
+      'loadTodayScreenData standalone novenas query failed',
+      standaloneNovenasResult.error.code,
+    );
+  }
 
   const publishedSaints = (saintsResult.data ?? []) as TodaySaintSummary[];
   const publishedPrayers = (prayersResult.data ?? []) as DailyPrayerShortcutItem[];
   const favouriteSaintIds = (favouritesResult.data ?? []).map((row) => row.saint_id);
 
-  const novenaInputRows: ActiveNovenaInputRow[] = ((novenasResult.data ?? []) as unknown as JoinedNovenaRow[])
+  const saintNovenaInputRows: ActiveNovenaInputRow[] = (
+    (novenasResult.data ?? []) as unknown as JoinedNovenaRow[]
+  )
     .filter((row) => row.saint_novenas?.saints?.status === 'published')
     .map((row) => ({
+      kind: 'saint' as const,
       saint_id: row.saint_id,
       completed_days: row.completed_days,
       intention: row.intention,
@@ -327,6 +438,26 @@ export async function loadTodayScreenData(
       saintSlug: row.saint_novenas.saints.slug,
       novenaTitle: row.saint_novenas.title,
     }));
+
+  const standaloneNovenaInputRows: ActiveNovenaInputRow[] = (
+    (standaloneNovenasResult.data ?? []) as unknown as JoinedStandaloneNovenaProgressRow[]
+  )
+    .filter((row) => row.standalone_novenas?.status === 'published')
+    .map((row) => ({
+      kind: 'standalone' as const,
+      novena_id: row.novena_id,
+      novenaSlug: row.standalone_novenas.slug,
+      novenaTitle: row.standalone_novenas.title,
+      subtitle: row.standalone_novenas.subtitle,
+      completed_days: row.completed_days,
+      intention: row.intention,
+      updated_at: row.updated_at,
+    }));
+
+  const novenaInputRows: ActiveNovenaInputRow[] = [
+    ...saintNovenaInputRows,
+    ...standaloneNovenaInputRows,
+  ];
 
   const selection = selectSaintOfTheDay(publishedSaints, activeDate);
   const hero = selection?.saint ?? null;
@@ -585,12 +716,28 @@ export async function loadPublicSaintOgPreview(
   supabase: SupabaseClient<Database>,
   slug: string,
 ): Promise<PublicSaintOgPreview | null> {
-  const { data, error } = await supabase.rpc('get_saint_og_preview', { p_slug: slug });
-  if (error) {
-    console.error('loadPublicSaintOgPreview failed', error.code);
+  const trimmedSlug = slug.trim();
+  if (!trimmedSlug || !SLUG_PATTERN.test(trimmedSlug)) {
     return null;
   }
-  return data?.[0] ?? null;
+
+  try {
+    const { data, error } = await supabase.rpc('get_saint_og_preview', { p_slug: trimmedSlug });
+    if (error) {
+      console.warn(
+        'loadPublicSaintOgPreview failed',
+        error.code || error.message || 'unknown',
+      );
+      return null;
+    }
+    return data?.[0] ?? null;
+  } catch (err) {
+    console.warn(
+      'loadPublicSaintOgPreview failed',
+      err instanceof Error ? err.message : 'unknown',
+    );
+    return null;
+  }
 }
 
 export async function loadSaintsLibraryData(

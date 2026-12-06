@@ -41,6 +41,13 @@ export type ReplayNovenaDayFn = (input: {
   completed: boolean;
 }) => Promise<{ ok: true; completedDays: boolean[] } | { ok: false; error: string }>;
 
+export type ReplayStandaloneNovenaDayFn = (input: {
+  novenaId: string;
+  novenaSlug: string;
+  dayIndex: number;
+  completed: boolean;
+}) => Promise<{ ok: true; completedDays: boolean[] } | { ok: false; error: string }>;
+
 export interface OfflineSyncContextValue {
   userId: string | null;
   isOnline: boolean;
@@ -52,6 +59,7 @@ export interface OfflineSyncProviderProps {
   userId: string | null;
   replayFavourite?: ReplayFavouriteFn;
   replayNovenaDay?: ReplayNovenaDayFn;
+  replayStandaloneNovenaDay?: ReplayStandaloneNovenaDayFn;
   children: ReactNode;
 }
 
@@ -143,6 +151,7 @@ export function OfflineSyncProvider({
   userId,
   replayFavourite,
   replayNovenaDay,
+  replayStandaloneNovenaDay,
   children,
 }: OfflineSyncProviderProps) {
   const router = useRouter();
@@ -191,11 +200,14 @@ export function OfflineSyncProvider({
       if (queued.length > 0) {
         let favFn = replayFavourite;
         let novenaFn = replayNovenaDay;
+        let standaloneNovenaFn = replayStandaloneNovenaDay;
 
-        if (!favFn || !novenaFn) {
+        if (!favFn || !novenaFn || !standaloneNovenaFn) {
           const actionsModule = await import('@/lib/saints/user-actions');
           favFn = favFn ?? actionsModule.toggleFavouriteAction;
           novenaFn = novenaFn ?? actionsModule.toggleNovenaDayAction;
+          standaloneNovenaFn =
+            standaloneNovenaFn ?? actionsModule.toggleStandaloneNovenaDayAction;
         }
 
         for (const item of queued) {
@@ -211,12 +223,19 @@ export function OfflineSyncProvider({
                     saintSlug: item.saintSlug,
                     desiredSaved: item.desiredSaved,
                   })
-                : await novenaFn({
-                    saintId: item.saintId,
-                    saintSlug: item.saintSlug,
-                    dayIndex: item.dayIndex,
-                    completed: item.completed,
-                  });
+                : item.kind === 'standalone_novena_day'
+                  ? await standaloneNovenaFn({
+                      novenaId: item.novenaId,
+                      novenaSlug: item.novenaSlug,
+                      dayIndex: item.dayIndex,
+                      completed: item.completed,
+                    })
+                  : await novenaFn({
+                      saintId: item.saintId,
+                      saintSlug: item.saintSlug,
+                      dayIndex: item.dayIndex,
+                      completed: item.completed,
+                    });
 
             if (result.ok) {
               await removeQueuedMutation(item.id);
@@ -267,7 +286,15 @@ export function OfflineSyncProvider({
       syncingRef.current = false;
       setSyncing(false);
     }
-  }, [refreshPendingCount, replayFavourite, replayNovenaDay, router, showSyncedNotice, userId]);
+  }, [
+    refreshPendingCount,
+    replayFavourite,
+    replayNovenaDay,
+    replayStandaloneNovenaDay,
+    router,
+    showSyncedNotice,
+    userId,
+  ]);
 
   useEffect(() => {
     if (

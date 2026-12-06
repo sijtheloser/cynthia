@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   daysUntilFeast,
@@ -5,6 +6,7 @@ import {
   type CalendarDateParts,
   type RotatableSaint,
 } from '@/lib/saints/rotation';
+import { SLUG_PATTERN } from '@/lib/saints/schemas';
 import type { Database, NovenaDayEntry } from '@/lib/supabase/database.types';
 
 export interface SaintNovenaHeroSummary {
@@ -29,6 +31,29 @@ export interface SaintNovenaRecord {
 export interface SaintNovenaPageData {
   saint: SaintNovenaHeroSummary;
   novena: SaintNovenaRecord;
+  completedDays: boolean[];
+  intention: string | null;
+  hasProgressRow: boolean;
+  readerStep: number;
+}
+
+export type PublicStandaloneNovenaOgPreview =
+  Database['public']['Functions']['get_standalone_novena_og_preview']['Returns'][number];
+
+export interface StandaloneNovenaRecord {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle: string | null;
+  when_prayed: string | null;
+  opening: string[];
+  closing: string[];
+  invocation: string;
+  days: NovenaDayEntry[];
+}
+
+export interface StandaloneNovenaPageData {
+  novena: StandaloneNovenaRecord;
   completedDays: boolean[];
   intention: string | null;
   hasProgressRow: boolean;
@@ -163,6 +188,159 @@ export async function loadSaintNovenaPageData(
     novena: {
       id: novena.id,
       title: novena.title,
+      when_prayed: novena.when_prayed,
+      opening: Array.isArray(novena.opening) ? novena.opening : [],
+      closing: Array.isArray(novena.closing) ? novena.closing : [],
+      invocation: novena.invocation,
+      days: normalizeNovenaDays(novena.days),
+    },
+    completedDays,
+    intention: progressRow?.intention ?? null,
+    hasProgressRow: Boolean(progressRow),
+    readerStep: clampReaderStep(profileResult.data?.reader_step),
+  };
+}
+
+/**
+ * Loads safe public Open Graph preview metadata for a published standalone novena
+ * via the narrow `get_standalone_novena_og_preview` RPC. Returns `null` when missing or draft.
+ */
+export async function loadPublicStandaloneNovenaOgPreview(
+  supabase: SupabaseClient<Database>,
+  slug: string,
+): Promise<PublicStandaloneNovenaOgPreview | null> {
+  const trimmedSlug = slug.trim();
+  if (!trimmedSlug || !SLUG_PATTERN.test(trimmedSlug)) {
+    return null;
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('get_standalone_novena_og_preview', {
+      p_slug: trimmedSlug,
+    });
+
+    if (error) {
+      console.warn(
+        'loadPublicStandaloneNovenaOgPreview failed',
+        error.code || error.message || 'unknown',
+      );
+      return null;
+    }
+
+    const row = data?.[0];
+    if (!row || !row.title?.trim()) {
+      return null;
+    }
+
+    return row;
+  } catch (err) {
+    console.warn(
+      'loadPublicStandaloneNovenaOgPreview failed',
+      err instanceof Error ? err.message : 'unknown',
+    );
+    return null;
+  }
+}
+
+/**
+ * Builds Next.js Open Graph / Twitter metadata from a public standalone novena OG preview,
+ * or emits non-leaking `noindex` metadata when missing or draft.
+ */
+export function buildStandaloneNovenaOgMetadata(
+  preview: PublicStandaloneNovenaOgPreview | null,
+  slug: string,
+): Metadata {
+  const title = preview?.title?.trim();
+  if (!preview || !title) {
+    return {
+      title: 'SAINTLY',
+      description: 'Sign in to read saint stories, daily prayers, and novenas on SAINTLY.',
+      robots: { index: false },
+    };
+  }
+
+  const subtitle = preview.subtitle?.trim() || null;
+  const whenPrayed = preview.when_prayed?.trim() || null;
+  const description = subtitle
+    ? `${title} · ${subtitle} on SAINTLY.`
+    : whenPrayed
+      ? `${title} · ${whenPrayed} on SAINTLY.`
+      : `Pray ${title} on SAINTLY.`;
+  const ogTitle = `${title} · SAINTLY`;
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000';
+  const targetSlug = preview.slug || slug;
+  const pageUrl = new URL(`/prayers/novenas/${targetSlug}`, baseUrl).toString();
+
+  return {
+    title,
+    description,
+    openGraph: {
+      title: ogTitle,
+      description,
+      type: 'article',
+      url: pageUrl,
+    },
+    twitter: {
+      card: 'summary',
+      title: ogTitle,
+      description,
+    },
+  };
+}
+
+export async function loadStandaloneNovenaPageData(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+  slug: string,
+): Promise<StandaloneNovenaPageData | null> {
+  const { data: novena, error: novenaError } = await supabase
+    .from('standalone_novenas')
+    .select('id, slug, title, subtitle, when_prayed, opening, closing, invocation, days')
+    .eq('slug', slug)
+    .eq('status', 'published')
+    .maybeSingle();
+
+  if (novenaError) {
+    console.error('loadStandaloneNovenaPageData novena query failed', novenaError.code);
+    return null;
+  }
+
+  if (!novena) {
+    return null;
+  }
+
+  const [progressResult, profileResult] = await Promise.all([
+    supabase
+      .from('user_standalone_novena_progress')
+      .select('completed_days, intention')
+      .eq('user_id', userId)
+      .eq('novena_id', novena.id)
+      .maybeSingle(),
+    supabase
+      .from('profiles')
+      .select('reader_step')
+      .eq('id', userId)
+      .maybeSingle(),
+  ]);
+
+  if (progressResult.error) {
+    console.error('loadStandaloneNovenaPageData progress query failed', progressResult.error.code);
+  }
+  if (profileResult.error) {
+    console.error('loadStandaloneNovenaPageData profile query failed', profileResult.error.code);
+  }
+
+  const progressRow = progressResult.data ?? null;
+  const completedDays = Array.from({ length: 9 }, (_, index) =>
+    Boolean(progressRow?.completed_days?.[index]),
+  );
+
+  return {
+    novena: {
+      id: novena.id,
+      slug: novena.slug,
+      title: novena.title,
+      subtitle: novena.subtitle,
       when_prayed: novena.when_prayed,
       opening: Array.isArray(novena.opening) ? novena.opening : [],
       closing: Array.isArray(novena.closing) ? novena.closing : [],

@@ -207,20 +207,20 @@ export default async function TodayPage({ searchParams }: TodayPageProps) {
 
           <ul className="space-y-3">
             {activeNovenas.map((novena) => (
-              <li key={novena.saintId} className="card-surface p-4 space-y-3">
+              <li key={novena.key} className="card-surface p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 space-y-0.5">
                     <p className="eyebrow">Day {novena.nextDay} of 9</p>
                     <h3 className="font-serif-display text-lg font-semibold leading-snug" style={{ color: 'var(--ink)' }}>
-                      {novena.novenaTitle}
+                      {novena.title}
                     </h3>
                     <p className="text-xs" style={{ color: 'var(--muted)' }}>
-                      {novena.saintName}
+                      {novena.subtitle}
                     </p>
                   </div>
 
                   <Link
-                    href={`/saints/${novena.saintSlug}/novena`}
+                    href={novena.href}
                     className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full px-4 text-xs font-semibold transition active:scale-[0.98]"
                     style={{
                       background: 'var(--action)',

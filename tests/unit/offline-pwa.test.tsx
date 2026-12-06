@@ -39,6 +39,10 @@ const mockToggleNovenaDayAction = vi.fn();
 const mockSaveNovenaIntentionAction = vi.fn();
 const mockResetNovenaDaysAction = vi.fn();
 const mockRemoveNovenaAction = vi.fn();
+const mockToggleStandaloneNovenaDayAction = vi.fn();
+const mockSaveStandaloneNovenaIntentionAction = vi.fn();
+const mockResetStandaloneNovenaDaysAction = vi.fn();
+const mockRemoveStandaloneNovenaAction = vi.fn();
 const mockUpdateNovenaReaderStepAction = vi.fn();
 const mockRevalidatePath = vi.fn();
 const mockGetCurrentUser = vi.fn();
@@ -89,6 +93,13 @@ vi.mock('@/lib/saints/user-actions', () => ({
   saveNovenaIntentionAction: (...args: unknown[]) => mockSaveNovenaIntentionAction(...args),
   resetNovenaDaysAction: (...args: unknown[]) => mockResetNovenaDaysAction(...args),
   removeNovenaAction: (...args: unknown[]) => mockRemoveNovenaAction(...args),
+  toggleStandaloneNovenaDayAction: (...args: unknown[]) =>
+    mockToggleStandaloneNovenaDayAction(...args),
+  saveStandaloneNovenaIntentionAction: (...args: unknown[]) =>
+    mockSaveStandaloneNovenaIntentionAction(...args),
+  resetStandaloneNovenaDaysAction: (...args: unknown[]) =>
+    mockResetStandaloneNovenaDaysAction(...args),
+  removeStandaloneNovenaAction: (...args: unknown[]) => mockRemoveStandaloneNovenaAction(...args),
   updateNovenaReaderStepAction: (...args: unknown[]) => mockUpdateNovenaReaderStepAction(...args),
 }));
 
@@ -99,6 +110,7 @@ vi.mock('@/app/(reader)/saints/actions', () => ({
 const USER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const USER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const SAINT_ID = '11111111-1111-4111-8111-111111111111';
+const STANDALONE_NOVENA_ID = '22222222-2222-4222-8222-222222222222';
 
 interface MockStoreSchema {
   keyPath?: string;
@@ -392,6 +404,23 @@ function createPackFixture(userId = USER_A): OfflinePackPayload {
         })),
       },
     ],
+    standaloneNovenas: [
+      {
+        id: STANDALONE_NOVENA_ID,
+        slug: 'sacred-heart',
+        title: 'Novena to the Sacred Heart of Jesus',
+        subtitle: 'Devotion to the Heart of Christ',
+        when_prayed: 'Any nine days.',
+        opening: ['O most holy Heart of Jesus, fountain of every blessing.'],
+        closing: ['Pray one Our Father, one Hail Mary and one Glory Be.'],
+        invocation: 'Sacred Heart of Jesus, have mercy on us.',
+        days: Array.from({ length: 9 }, (_, index) => ({
+          theme: `Sacred Heart Day ${index + 1}`,
+          text: `Reflection for Sacred Heart day ${index + 1}.`,
+        })),
+        sort_order: 1,
+      },
+    ],
     favouriteSaintIds: [],
     novenaProgress: [
       {
@@ -400,6 +429,15 @@ function createPackFixture(userId = USER_A): OfflinePackPayload {
         intention: 'Private family intention',
         completed_at: null,
         updated_at: '2026-03-19T08:00:00Z',
+      },
+    ],
+    standaloneNovenaProgress: [
+      {
+        novena_id: STANDALONE_NOVENA_ID,
+        completed_days: [true, false, false, false, false, false, false, false, false],
+        intention: 'For peace in the home',
+        completed_at: null,
+        updated_at: '2026-03-19T08:30:00Z',
       },
     ],
   };
@@ -671,7 +709,16 @@ describe('GET /api/offline-pack', () => {
                 eqCalls.push([table, col, val]);
                 return {
                   order: vi.fn().mockReturnValue({
-                    order: vi.fn().mockResolvedValue({ data: pack.saintPrayers, error: null }),
+                    order: vi.fn().mockReturnValue({
+                      order: vi.fn().mockReturnValue({
+                        range: vi.fn((from: number, to: number) =>
+                          Promise.resolve({
+                            data: pack.saintPrayers.slice(from, to + 1),
+                            error: null,
+                          }),
+                        ),
+                      }),
+                    }),
                   }),
                 };
               }),
@@ -684,6 +731,20 @@ describe('GET /api/offline-pack', () => {
               eq: vi.fn((col: string, val: unknown) => {
                 eqCalls.push([table, col, val]);
                 return Promise.resolve({ data: pack.saintNovenas, error: null });
+              }),
+            }),
+          };
+        }
+        if (table === 'standalone_novenas') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn((col: string, val: unknown) => {
+                eqCalls.push([table, col, val]);
+                return {
+                  order: vi.fn().mockReturnValue({
+                    order: vi.fn().mockResolvedValue({ data: pack.standaloneNovenas, error: null }),
+                  }),
+                };
               }),
             }),
           };
@@ -712,6 +773,18 @@ describe('GET /api/offline-pack', () => {
             }),
           };
         }
+        if (table === 'user_standalone_novena_progress') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn(() => ({
+                eq: vi.fn((col: string, val: unknown) => {
+                  eqCalls.push([table, col, val]);
+                  return Promise.resolve({ data: pack.standaloneNovenaProgress, error: null });
+                }),
+              })),
+            }),
+          };
+        }
         throw new Error(`Unexpected table ${table}`);
       }),
     };
@@ -734,14 +807,118 @@ describe('GET /api/offline-pack', () => {
     expect(body.dailyPrayers).toHaveLength(1);
     expect(body.saintPrayers).toHaveLength(1);
     expect(body.saintNovenas).toHaveLength(1);
+    expect(body.standaloneNovenas).toHaveLength(1);
     expect(body.favouriteSaintIds).toEqual([SAINT_ID]);
     expect(body.novenaProgress).toHaveLength(1);
+    expect(body.standaloneNovenaProgress).toHaveLength(1);
     expect(eqCalls).toContainEqual(['saints', 'status', 'published']);
     expect(eqCalls).toContainEqual(['daily_prayers', 'status', 'published']);
     expect(eqCalls).toContainEqual(['saint_prayers', 'saints.status', 'published']);
     expect(eqCalls).toContainEqual(['saint_novenas', 'saints.status', 'published']);
+    expect(eqCalls).toContainEqual(['standalone_novenas', 'status', 'published']);
     expect(eqCalls).toContainEqual(['user_favourites', 'saints.status', 'published']);
     expect(eqCalls).toContainEqual(['user_novena_progress', 'saint_novenas.saints.status', 'published']);
+    expect(eqCalls).toContainEqual([
+      'user_standalone_novena_progress',
+      'standalone_novenas.status',
+      'published',
+    ]);
+  });
+
+  it('paginates saint_prayers in 1,000-row batches so catalogs past 1,000 prayers never truncate', async () => {
+    const pack = createPackFixture();
+    const totalSaintPrayers = 1005;
+    const manySaintPrayers = Array.from({ length: totalSaintPrayers }, (_, index) => ({
+      id: `sp-${index + 1}`,
+      saint_id: SAINT_ID,
+      slug: `prayer-${index + 1}`,
+      title: `Prayer ${index + 1}`,
+      kind: 'Traditional',
+      note: null,
+      text: [`Line ${index + 1}`],
+      sort_order: index,
+    }));
+    const rangeCalls: Array<[number, number]> = [];
+
+    const mockSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === 'saints') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  order: vi.fn().mockReturnValue({
+                    order: vi.fn().mockResolvedValue({ data: pack.saints, error: null }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'daily_prayers' || table === 'standalone_novenas') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  order: vi.fn().mockResolvedValue({ data: [], error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'saint_prayers') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  order: vi.fn().mockReturnValue({
+                    order: vi.fn().mockReturnValue({
+                      range: vi.fn((from: number, to: number) => {
+                        rangeCalls.push([from, to]);
+                        return Promise.resolve({
+                          data: manySaintPrayers.slice(from, to + 1),
+                          error: null,
+                        });
+                      }),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'saint_novenas') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+            }),
+          };
+        }
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+            }),
+          }),
+        };
+      }),
+    };
+
+    mockGetCurrentUser.mockResolvedValue({
+      supabase: mockSupabase,
+      user: { id: USER_A },
+    });
+
+    const { GET } = await import('@/app/api/offline-pack/route');
+    const response = await GET();
+    const body = (await response.json()) as OfflinePackPayload;
+
+    expect(response.status).toBe(200);
+    expect(rangeCalls).toEqual([
+      [0, 999],
+      [1000, 1999],
+    ]);
+    expect(body.saintPrayers).toHaveLength(totalSaintPrayers);
   });
 });
 
@@ -787,6 +964,13 @@ describe('IndexedDB Offline Pack, Coalescing Queue, Sync & Purge', () => {
     mockSaveNovenaIntentionAction.mockReset();
     mockResetNovenaDaysAction.mockReset();
     mockRemoveNovenaAction.mockReset();
+    mockToggleStandaloneNovenaDayAction.mockReset().mockResolvedValue({
+      ok: true,
+      completedDays: [true, true, false, false, false, false, false, false, false],
+    });
+    mockSaveStandaloneNovenaIntentionAction.mockReset();
+    mockResetStandaloneNovenaDaysAction.mockReset();
+    mockRemoveStandaloneNovenaAction.mockReset();
     mockUpdateNovenaReaderStepAction.mockReset();
     mockRevalidatePath.mockReset();
     mockRequireUser.mockReset();
@@ -870,6 +1054,102 @@ describe('IndexedDB Offline Pack, Coalescing Queue, Sync & Purge', () => {
     await removeQueuedMutation(userAQueue[0].id);
     const remaining = await listQueuedMutations(USER_A);
     expect(remaining.some((item) => item.id === userAQueue[0].id)).toBe(false);
+  });
+
+  it('defaults missing standalone novena arrays on older cached snapshots and replays standalone_novena_day mutations on reconnect', async () => {
+    const legacyPack = {
+      ...createPackFixture(USER_A),
+      standaloneNovenas: undefined,
+      standaloneNovenaProgress: undefined,
+    } as unknown as OfflinePackPayload;
+
+    await saveOfflinePack(legacyPack);
+    const hydrated = await readOfflinePack();
+    expect(hydrated?.standaloneNovenas).toEqual([]);
+    expect(hydrated?.standaloneNovenaProgress).toEqual([]);
+
+    await enqueueOfflineMutation({
+      userId: USER_A,
+      kind: 'standalone_novena_day',
+      novenaId: STANDALONE_NOVENA_ID,
+      novenaSlug: 'sacred-heart',
+      dayIndex: 0,
+      completed: true,
+    });
+    await enqueueOfflineMutation({
+      userId: USER_A,
+      kind: 'standalone_novena_day',
+      novenaId: STANDALONE_NOVENA_ID,
+      novenaSlug: 'sacred-heart',
+      dayIndex: 0,
+      completed: false,
+    });
+    await enqueueOfflineMutation({
+      userId: USER_A,
+      kind: 'standalone_novena_day',
+      novenaId: STANDALONE_NOVENA_ID,
+      novenaSlug: 'sacred-heart',
+      dayIndex: 1,
+      completed: true,
+    });
+
+    const queued = await listQueuedMutations(USER_A);
+    expect(queued).toHaveLength(2);
+    expect(queued[0]).toMatchObject({
+      kind: 'standalone_novena_day',
+      novenaId: STANDALONE_NOVENA_ID,
+      dayIndex: 0,
+      completed: false,
+    });
+    expect(queued[1]).toMatchObject({
+      kind: 'standalone_novena_day',
+      novenaId: STANDALONE_NOVENA_ID,
+      dayIndex: 1,
+      completed: true,
+    });
+
+    const patchedPack = await readOfflinePack();
+    expect(patchedPack?.standaloneNovenaProgress).toHaveLength(1);
+    expect(patchedPack?.standaloneNovenaProgress[0]?.completed_days[0]).toBe(false);
+    expect(patchedPack?.standaloneNovenaProgress[0]?.completed_days[1]).toBe(true);
+
+    const fetchMock = vi.fn().mockImplementation(
+      async () =>
+        new Response(JSON.stringify(createPackFixture(USER_A)), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Saintly-Auth': 'authenticated',
+          },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    setNavigatorOnline(true);
+
+    render(
+      <OfflineSyncProvider userId={USER_A}>
+        <div>Standalone sync</div>
+      </OfflineSyncProvider>,
+    );
+
+    await waitFor(() => {
+      expect(mockToggleStandaloneNovenaDayAction).toHaveBeenCalledWith({
+        novenaId: STANDALONE_NOVENA_ID,
+        novenaSlug: 'sacred-heart',
+        dayIndex: 0,
+        completed: false,
+      });
+      expect(mockToggleStandaloneNovenaDayAction).toHaveBeenCalledWith({
+        novenaId: STANDALONE_NOVENA_ID,
+        novenaSlug: 'sacred-heart',
+        dayIndex: 1,
+        completed: true,
+      });
+    });
+
+    await waitFor(async () => {
+      expect(await listQueuedMutations(USER_A)).toEqual([]);
+    });
   });
 
   it('queues FavouriteButton, SaintDetailView, and NovenaTracker toggles offline and replays them on reconnect', async () => {

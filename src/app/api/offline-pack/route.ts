@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth/guards';
 import type {
@@ -7,10 +8,14 @@ import type {
   OfflineSaintNovenaRecord,
   OfflineSaintPrayerRecord,
   OfflineSaintRecord,
+  OfflineStandaloneNovenaProgressRecord,
+  OfflineStandaloneNovenaRecord,
 } from '@/lib/offline/idb';
-import type { NovenaDayEntry } from '@/lib/supabase/database.types';
+import type { Database, NovenaDayEntry } from '@/lib/supabase/database.types';
 
 export const dynamic = 'force-dynamic';
+
+const SAINT_PRAYERS_PAGE_SIZE = 1000;
 
 const GATE_HEADERS = {
   'Cache-Control': 'private, no-store',
@@ -21,6 +26,17 @@ const AUTH_HEADERS = {
   'Cache-Control': 'private, no-store',
   'X-Saintly-Auth': 'authenticated',
 } as const;
+
+interface RawSaintPrayerRow {
+  id: string;
+  saint_id: string;
+  slug: string;
+  title: string;
+  kind: string;
+  note: string | null;
+  text: string[];
+  sort_order: number;
+}
 
 function normalizeNovenaDays(raw: readonly NovenaDayEntry[] | null | undefined): NovenaDayEntry[] {
   return Array.from({ length: 9 }, (_, index) => {
@@ -33,6 +49,38 @@ function normalizeNovenaDays(raw: readonly NovenaDayEntry[] | null | undefined):
       text: typeof entry?.text === 'string' ? entry.text : '',
     };
   });
+}
+
+async function fetchAllPublishedSaintPrayers(supabase: SupabaseClient<Database>) {
+  const allRows: RawSaintPrayerRow[] = [];
+  let from = 0;
+
+  while (true) {
+    const to = from + SAINT_PRAYERS_PAGE_SIZE - 1;
+    const { data, error } = await supabase
+      .from('saint_prayers')
+      .select('id, saint_id, slug, title, kind, note, text, sort_order, saints!inner(status)')
+      .eq('saints.status', 'published')
+      .order('sort_order', { ascending: true })
+      .order('slug', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to);
+
+    if (error) {
+      return { data: null, error };
+    }
+
+    const batch = (data ?? []) as RawSaintPrayerRow[];
+    allRows.push(...batch);
+
+    if (batch.length < SAINT_PRAYERS_PAGE_SIZE) {
+      break;
+    }
+
+    from += SAINT_PRAYERS_PAGE_SIZE;
+  }
+
+  return { data: allRows, error: null };
 }
 
 export async function GET() {
@@ -50,8 +98,10 @@ export async function GET() {
     dailyPrayersResult,
     saintPrayersResult,
     saintNovenasResult,
+    standaloneNovenasResult,
     favouritesResult,
     novenaProgressResult,
+    standaloneNovenaProgressResult,
   ] = await Promise.all([
     supabase
       .from('saints')
@@ -68,16 +118,17 @@ export async function GET() {
       .eq('status', 'published')
       .order('sort_order', { ascending: true })
       .order('slug', { ascending: true }),
-    supabase
-      .from('saint_prayers')
-      .select('id, saint_id, slug, title, kind, note, text, sort_order, saints!inner(status)')
-      .eq('saints.status', 'published')
-      .order('sort_order', { ascending: true })
-      .order('slug', { ascending: true }),
+    fetchAllPublishedSaintPrayers(supabase),
     supabase
       .from('saint_novenas')
       .select('id, saint_id, title, when_prayed, opening, closing, invocation, days, saints!inner(status)')
       .eq('saints.status', 'published'),
+    supabase
+      .from('standalone_novenas')
+      .select('id, slug, title, subtitle, when_prayed, opening, closing, invocation, days, sort_order')
+      .eq('status', 'published')
+      .order('sort_order', { ascending: true })
+      .order('slug', { ascending: true }),
     supabase
       .from('user_favourites')
       .select('saint_id, saints!inner(status)')
@@ -90,6 +141,13 @@ export async function GET() {
       )
       .eq('user_id', user.id)
       .eq('saint_novenas.saints.status', 'published'),
+    supabase
+      .from('user_standalone_novena_progress')
+      .select(
+        'novena_id, completed_days, intention, completed_at, updated_at, standalone_novenas!inner(status)',
+      )
+      .eq('user_id', user.id)
+      .eq('standalone_novenas.status', 'published'),
   ]);
 
   const queryErrors = [
@@ -97,8 +155,10 @@ export async function GET() {
     dailyPrayersResult.error,
     saintPrayersResult.error,
     saintNovenasResult.error,
+    standaloneNovenasResult.error,
     favouritesResult.error,
     novenaProgressResult.error,
+    standaloneNovenaProgressResult.error,
   ].filter(Boolean);
 
   if (queryErrors.length > 0) {
@@ -134,6 +194,20 @@ export async function GET() {
     invocation: row.invocation,
     days: normalizeNovenaDays(row.days),
   }));
+  const standaloneNovenas: OfflineStandaloneNovenaRecord[] = (
+    standaloneNovenasResult.data ?? []
+  ).map((row) => ({
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    subtitle: row.subtitle,
+    when_prayed: row.when_prayed,
+    opening: Array.isArray(row.opening) ? row.opening : [],
+    closing: Array.isArray(row.closing) ? row.closing : [],
+    invocation: row.invocation,
+    days: normalizeNovenaDays(row.days),
+    sort_order: row.sort_order,
+  }));
   const favouriteSaintIds = (favouritesResult.data ?? []).map((row) => row.saint_id);
   const novenaProgress: OfflineNovenaProgressRecord[] = (novenaProgressResult.data ?? []).map(
     (row) => ({
@@ -144,6 +218,15 @@ export async function GET() {
       updated_at: row.updated_at,
     }),
   );
+  const standaloneNovenaProgress: OfflineStandaloneNovenaProgressRecord[] = (
+    standaloneNovenaProgressResult.data ?? []
+  ).map((row) => ({
+    novena_id: row.novena_id,
+    completed_days: Array.from({ length: 9 }, (_, index) => Boolean(row.completed_days?.[index])),
+    intention: row.intention,
+    completed_at: row.completed_at,
+    updated_at: row.updated_at,
+  }));
 
   const payload: OfflinePackPayload = {
     version: 1,
@@ -153,8 +236,10 @@ export async function GET() {
     dailyPrayers,
     saintPrayers,
     saintNovenas,
+    standaloneNovenas,
     favouriteSaintIds,
     novenaProgress,
+    standaloneNovenaProgress,
   };
 
   return NextResponse.json(payload, { status: 200, headers: AUTH_HEADERS });

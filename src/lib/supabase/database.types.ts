@@ -378,6 +378,108 @@ export type Database = {
           },
         ];
       };
+      standalone_novenas: {
+        Row: {
+          id: string;
+          slug: string;
+          title: string;
+          subtitle: string | null;
+          when_prayed: string | null;
+          opening: string[];
+          closing: string[];
+          invocation: string;
+          days: NovenaDayEntry[];
+          sort_order: number;
+          status: 'draft' | 'published';
+          published_at: string | null;
+          created_by: string | null;
+          updated_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          slug: string;
+          title: string;
+          subtitle?: string | null;
+          when_prayed?: string | null;
+          opening: string[];
+          closing?: string[];
+          invocation: string;
+          days: NovenaDayEntry[];
+          sort_order?: number;
+          status?: 'draft' | 'published';
+          published_at?: string | null;
+          created_by?: string | null;
+          updated_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          slug?: string;
+          title?: string;
+          subtitle?: string | null;
+          when_prayed?: string | null;
+          opening?: string[];
+          closing?: string[];
+          invocation?: string;
+          days?: NovenaDayEntry[];
+          sort_order?: number;
+          status?: 'draft' | 'published';
+          published_at?: string | null;
+          created_by?: string | null;
+          updated_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      user_standalone_novena_progress: {
+        Row: {
+          user_id: string;
+          novena_id: string;
+          completed_days: boolean[];
+          intention: string | null;
+          started_at: string;
+          completed_at: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          novena_id: string;
+          completed_days?: boolean[];
+          intention?: string | null;
+          started_at?: string;
+          completed_at?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          novena_id?: string;
+          completed_days?: boolean[];
+          intention?: string | null;
+          started_at?: string;
+          completed_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'user_standalone_novena_progress_novena_id_fkey';
+            columns: ['novena_id'];
+            isOneToOne: false;
+            referencedRelation: 'standalone_novenas';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'user_standalone_novena_progress_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: { [_ in never]: never };
     Functions: {
@@ -423,6 +525,17 @@ export type Database = {
         Returns: {
           title: string | null;
           subtitle: string | null;
+        }[];
+      };
+      get_standalone_novena_og_preview: {
+        Args: {
+          p_slug: string;
+        };
+        Returns: {
+          slug: string;
+          title: string;
+          subtitle: string | null;
+          when_prayed: string | null;
         }[];
       };
     };

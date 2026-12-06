@@ -2,6 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { promoteVerifiedInitialAdmin } from '@/lib/auth/guards';
+import {
+  CURATED_SAINT_NOVENAS,
+  CURATED_SAINT_PRAYERS,
+  SEED_STANDALONE_NOVENAS,
+  mergeCuratedSaintPrayers,
+} from '@/lib/saints/novena-seed-data';
 import { SEED_DAILY_PRAYERS, SEED_SAINTS } from '@/lib/saints/seed-data';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 
@@ -230,18 +236,14 @@ async function main() {
       throw new Error(`Saint upsert failed for ${saint.slug}: ${saintError?.message}`);
     }
 
-    const { error: delPrayersError } = await admin
-      .from('saint_prayers')
-      .delete()
-      .eq('saint_id', savedSaint.id);
+    const mergedPrayers = mergeCuratedSaintPrayers(
+      saint.prayers,
+      CURATED_SAINT_PRAYERS[saint.slug],
+    );
 
-    if (delPrayersError) {
-      throw new Error(`Clearing prayers failed for ${saint.slug}: ${delPrayersError.message}`);
-    }
-
-    if (saint.prayers.length > 0) {
-      const { error: insertPrayersError } = await admin.from('saint_prayers').insert(
-        saint.prayers.map((prayer, index) => ({
+    if (mergedPrayers.length > 0) {
+      const { error: upsertPrayersError } = await admin.from('saint_prayers').upsert(
+        mergedPrayers.map((prayer, index) => ({
           saint_id: savedSaint.id,
           slug: prayer.slug,
           title: prayer.title,
@@ -250,22 +252,26 @@ async function main() {
           text: [...prayer.text],
           sort_order: index,
         })),
+        { onConflict: 'saint_id,slug' },
       );
 
-      if (insertPrayersError) {
-        throw new Error(`Inserting prayers failed for ${saint.slug}: ${insertPrayersError.message}`);
+      if (upsertPrayersError) {
+        throw new Error(`Upserting prayers failed for ${saint.slug}: ${upsertPrayersError.message}`);
       }
     }
 
+    const novena = CURATED_SAINT_NOVENAS[saint.slug] ?? saint.novena;
+
+    // Upsert saint_novenas in-place on saint_id so user_novena_progress is never wiped
     const { error: novenaError } = await admin.from('saint_novenas').upsert(
       {
         saint_id: savedSaint.id,
-        title: saint.novena.title,
-        when_prayed: saint.novena.whenPrayed,
-        opening: [...saint.novena.opening],
-        closing: [...saint.novena.closing],
-        invocation: saint.novena.invocation,
-        days: saint.novena.days,
+        title: novena.title,
+        when_prayed: novena.whenPrayed,
+        opening: [...novena.opening],
+        closing: [...novena.closing],
+        invocation: novena.invocation,
+        days: novena.days,
       },
       { onConflict: 'saint_id' },
     );
@@ -302,6 +308,38 @@ async function main() {
     }
   }
 
+  // Upsert standalone_novenas in-place on slug so user_standalone_novena_progress is never wiped
+  for (const novena of SEED_STANDALONE_NOVENAS) {
+    const { data: existingStandaloneNovena } = await admin
+      .from('standalone_novenas')
+      .select('published_at')
+      .eq('slug', novena.slug)
+      .maybeSingle();
+
+    const { error: standaloneError } = await admin.from('standalone_novenas').upsert(
+      {
+        slug: novena.slug,
+        title: novena.title,
+        subtitle: novena.subtitle,
+        when_prayed: novena.whenPrayed,
+        opening: [...novena.opening],
+        closing: [...novena.closing],
+        invocation: novena.invocation,
+        days: novena.days,
+        sort_order: novena.sortOrder,
+        status: 'published',
+        published_at: existingStandaloneNovena?.published_at ?? nowIso,
+      },
+      { onConflict: 'slug' },
+    );
+
+    if (standaloneError) {
+      throw new Error(
+        `Standalone novena upsert failed for ${novena.slug}: ${standaloneError.message}`,
+      );
+    }
+  }
+
   const { data: usersPage } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
   let promotedCount = 0;
   for (const user of usersPage?.users ?? []) {
@@ -311,7 +349,7 @@ async function main() {
   }
 
   console.log(
-    `Seeded ${SEED_SAINTS.length} saints, ${SEED_DAILY_PRAYERS.length} daily prayers, and promoted ${promotedCount} verified admin user(s).`,
+    `Seeded ${SEED_SAINTS.length} saints, ${SEED_DAILY_PRAYERS.length} daily prayers, ${SEED_STANDALONE_NOVENAS.length} standalone novenas, and promoted ${promotedCount} verified admin user(s).`,
   );
 
   if (isLocalSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL)) {

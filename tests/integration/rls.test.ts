@@ -38,8 +38,13 @@ describe('Supabase PostgreSQL RLS & trigger security invariants', () => {
 
   const createdUserIds: string[] = [];
   const createdSaintIds: string[] = [];
+  const createdStandaloneNovenaIds: string[] = [];
   let publishedSaintId = '';
   let draftSaintId = '';
+  let publishedStandaloneNovenaId = '';
+  let draftStandaloneNovenaId = '';
+  let publishedStandaloneSlug = '';
+  let draftStandaloneSlug = '';
 
   async function createSignedInClient(email: string, role: 'user' | 'admin') {
     const password = `SaintlyTest!${Date.now()}Aa1`;
@@ -145,9 +150,64 @@ describe('Supabase PostgreSQL RLS & trigger security invariants', () => {
     if (draftErr || !draftData) throw new Error(`admin_save_saint draft failed: ${draftErr?.message}`);
     draftSaintId = draftData.id;
     createdSaintIds.push(draftSaintId);
+
+    const sampleNovenaDays = Array.from({ length: 9 }, (_, i) => ({
+      theme: `Standalone Day ${i + 1}`,
+      text: `Reflection for standalone day ${i + 1}.`,
+    }));
+
+    const { data: pubStandalone, error: pubStandaloneErr } = await adminClient
+      .from('standalone_novenas')
+      .insert({
+        slug: `rls-standalone-pub-${suffix}`,
+        title: 'RLS Published Standalone Novena',
+        subtitle: 'Published standalone subtitle',
+        when_prayed: 'Any nine days.',
+        opening: ['Opening line for RLS standalone novena.'],
+        closing: ['Pray one Our Father, one Hail Mary and one Glory Be.'],
+        invocation: 'Lord, hear our prayer.',
+        days: sampleNovenaDays,
+        sort_order: 100,
+        status: 'published',
+        published_at: new Date().toISOString(),
+      })
+      .select('id, slug')
+      .single();
+    if (pubStandaloneErr || !pubStandalone) {
+      throw new Error(`standalone_novenas pub insert failed: ${pubStandaloneErr?.message}`);
+    }
+    publishedStandaloneNovenaId = pubStandalone.id;
+    publishedStandaloneSlug = pubStandalone.slug;
+    createdStandaloneNovenaIds.push(publishedStandaloneNovenaId);
+
+    const { data: draftStandalone, error: draftStandaloneErr } = await adminClient
+      .from('standalone_novenas')
+      .insert({
+        slug: `rls-standalone-draft-${suffix}`,
+        title: 'RLS Draft Standalone Novena',
+        subtitle: 'Draft standalone subtitle',
+        when_prayed: 'Draft schedule.',
+        opening: ['Draft opening line.'],
+        closing: ['Pray one Our Father, one Hail Mary and one Glory Be.'],
+        invocation: 'Draft invocation.',
+        days: sampleNovenaDays,
+        sort_order: 101,
+        status: 'draft',
+      })
+      .select('id, slug')
+      .single();
+    if (draftStandaloneErr || !draftStandalone) {
+      throw new Error(`standalone_novenas draft insert failed: ${draftStandaloneErr?.message}`);
+    }
+    draftStandaloneNovenaId = draftStandalone.id;
+    draftStandaloneSlug = draftStandalone.slug;
+    createdStandaloneNovenaIds.push(draftStandaloneNovenaId);
   });
 
   afterAll(async () => {
+    for (const id of createdStandaloneNovenaIds) {
+      await serviceClient?.from('standalone_novenas').delete().eq('id', id);
+    }
     for (const id of createdSaintIds) {
       await serviceClient?.from('saints').delete().eq('id', id);
     }
@@ -313,6 +373,124 @@ describe('Supabase PostgreSQL RLS & trigger security invariants', () => {
       .eq('id', publishedSaintId)
       .single();
     expect(after?.published_at).toBe(before?.published_at);
+  });
+
+  it('enforces RLS on standalone_novenas, user_standalone_novena_progress, get_standalone_novena_og_preview, and optional-portrait publish', async () => {
+    const { data: userA } = await userAClient.auth.getUser();
+    const userAId = userA.user!.id;
+
+    // 1. Anon cannot read standalone_novenas or user_standalone_novena_progress
+    const { data: anonStandalone } = await anonClient.from('standalone_novenas').select('id');
+    expect(anonStandalone ?? []).toHaveLength(0);
+
+    const { data: anonStandaloneProgress } = await anonClient
+      .from('user_standalone_novena_progress')
+      .select('novena_id');
+    expect(anonStandaloneProgress ?? []).toHaveLength(0);
+
+    // 2. Non-admin user cannot insert, update, or delete standalone_novenas
+    const { error: nonAdminInsertErr } = await userAClient.from('standalone_novenas').insert({
+      slug: `illegal-novena-${Date.now()}`,
+      title: 'Unauthorized Novena',
+      opening: ['Opening.'],
+      closing: ['Closing.'],
+      invocation: 'Invocation.',
+      days: Array.from({ length: 9 }, (_, i) => ({ theme: `D${i + 1}`, text: `T${i + 1}` })),
+      status: 'draft',
+    });
+    expect(nonAdminInsertErr).not.toBeNull();
+
+    await userAClient
+      .from('standalone_novenas')
+      .update({ title: 'Tampered Novena Title' })
+      .eq('id', publishedStandaloneNovenaId);
+    const { data: afterTamper } = await serviceClient
+      .from('standalone_novenas')
+      .select('title')
+      .eq('id', publishedStandaloneNovenaId)
+      .single();
+    expect(afterTamper?.title).toBe('RLS Published Standalone Novena');
+
+    await userAClient.from('standalone_novenas').delete().eq('id', publishedStandaloneNovenaId);
+    const { data: afterDeleteAttempt } = await serviceClient
+      .from('standalone_novenas')
+      .select('id')
+      .eq('id', publishedStandaloneNovenaId)
+      .maybeSingle();
+    expect(afterDeleteAttempt?.id).toBe(publishedStandaloneNovenaId);
+
+    // 3. user_standalone_novena_progress rejects draft standalone novena UUIDs
+    const { error: draftProgressErr } = await userAClient
+      .from('user_standalone_novena_progress')
+      .insert({
+        user_id: userAId,
+        novena_id: draftStandaloneNovenaId,
+        intention: 'Should be rejected for draft novena',
+      });
+    expect(draftProgressErr).not.toBeNull();
+
+    // 4. User A saves private intention on published standalone novena, isolated from User B
+    const { error: pubProgressErr } = await userAClient
+      .from('user_standalone_novena_progress')
+      .insert({
+        user_id: userAId,
+        novena_id: publishedStandaloneNovenaId,
+        intention: 'Private standalone novena intention for User A',
+      });
+    expect(pubProgressErr).toBeNull();
+
+    const { data: userBStandaloneRead } = await userBClient
+      .from('user_standalone_novena_progress')
+      .select('intention')
+      .eq('novena_id', publishedStandaloneNovenaId);
+    expect(userBStandaloneRead ?? []).toHaveLength(0);
+
+    // 5. get_standalone_novena_og_preview returns published metadata and skips drafts
+    const { data: pubOg } = await anonClient.rpc('get_standalone_novena_og_preview', {
+      p_slug: publishedStandaloneSlug,
+    });
+    expect(pubOg).toHaveLength(1);
+    expect(pubOg![0]).toMatchObject({
+      slug: publishedStandaloneSlug,
+      title: 'RLS Published Standalone Novena',
+      subtitle: 'Published standalone subtitle',
+    });
+
+    const { data: draftOg } = await anonClient.rpc('get_standalone_novena_og_preview', {
+      p_slug: draftStandaloneSlug,
+    });
+    expect(draftOg ?? []).toHaveLength(0);
+
+    // 6. Optional-portrait saint publish (portraitPath: null, status: 'published') succeeds in admin_save_saint
+    const optionalPortraitSlug = `rls-no-portrait-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const { data: noPortraitData, error: noPortraitErr } = await adminClient.rpc('admin_save_saint', {
+      p_saint: {
+        slug: optionalPortraitSlug,
+        name: 'Saint RLS Optional Portrait',
+        feastMonth: 6,
+        feastDay: 10,
+        portraitPath: null,
+        background: 'A published saint verifying optional portrait publishing with Marian monogram fallback.',
+        life: ['Paragraph one of saint published without a portrait image.'],
+        status: 'published',
+      },
+      p_prayers: [],
+      p_novena: null,
+    });
+    expect(noPortraitErr).toBeNull();
+    expect(noPortraitData?.id).toBeTruthy();
+    if (noPortraitData?.id) {
+      createdSaintIds.push(noPortraitData.id);
+      const { data: savedSaint } = await serviceClient
+        .from('saints')
+        .select('status, portrait_path')
+        .eq('id', noPortraitData.id)
+        .single();
+      expect(savedSaint).toEqual({
+        status: 'published',
+        portrait_path: null,
+      });
+    }
   });
 
   it('delivers and verifies a 6-digit email OTP via Mailpit and auto-creates a user profile', async () => {

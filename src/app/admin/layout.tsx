@@ -107,6 +107,17 @@ export default async function AdminLayout({
           >
             Daily Prayers
           </Link>
+          <Link
+            href="/admin/novenas"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-full border px-4 text-sm font-semibold transition active:scale-[0.98]"
+            style={{
+              background: 'var(--surface)',
+              borderColor: 'var(--line)',
+              color: 'var(--ink)',
+            }}
+          >
+            Novenas
+          </Link>
         </nav>
       </header>
 

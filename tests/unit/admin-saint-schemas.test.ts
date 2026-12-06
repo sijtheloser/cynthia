@@ -2,12 +2,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   deduplicatePrayerSlugs,
+  DEFAULT_NOVENA_CLOSING,
   resolveUniqueSlug,
   SaintDraftSchema,
   SaintNovenaInputSchema,
   SaintPublishSchema,
   SaveSaintInputSchema,
 } from '@/lib/saints/schemas';
+import {
+  resolveUniqueStandaloneNovenaSlug,
+  SaveStandaloneNovenaInputSchema,
+  StandaloneNovenaDraftSchema,
+  StandaloneNovenaPublishSchema,
+} from '@/lib/saints/standalone-novena-schemas';
 
 const mockRevalidatePath = vi.fn();
 const mockRequireAdmin = vi.fn();
@@ -85,7 +92,7 @@ function createValidPublishPayload() {
 }
 
 describe('Saint CMS schemas & slug helpers', () => {
-  it('allows incomplete drafts with only name and feast day while requiring portrait and story for publish', () => {
+  it('allows incomplete drafts with only name and feast day while requiring story (with optional portrait) for publish', () => {
     const minimalDraft = SaintDraftSchema.safeParse({
       slug: 'saint-clare',
       status: 'draft',
@@ -117,6 +124,51 @@ describe('Saint CMS schemas & slug helpers', () => {
     });
 
     expect(incompletePublish.success).toBe(false);
+
+    const completePublishWithoutPortrait = SaveSaintInputSchema.safeParse({
+      ...createValidPublishPayload(),
+      portraitPath: null,
+    });
+    expect(completePublishWithoutPortrait.success).toBe(true);
+    if (completePublishWithoutPortrait.success) {
+      expect(completePublishWithoutPortrait.data.portraitPath).toBeNull();
+    }
+
+    const invalidPortraitPublish = SaintPublishSchema.safeParse({
+      ...createValidPublishPayload(),
+      portraitPath: 'not-a-uuid.jpg',
+    });
+    expect(invalidPortraitPublish.success).toBe(false);
+
+    const completePublishWithUndefinedPortrait = SaveSaintInputSchema.safeParse({
+      ...createValidPublishPayload(),
+      portraitPath: undefined,
+    });
+    expect(completePublishWithUndefinedPortrait.success).toBe(true);
+    if (completePublishWithUndefinedPortrait.success) {
+      expect(completePublishWithUndefinedPortrait.data.portraitPath).toBeNull();
+    }
+
+    const completePublishWithBlankPortrait = SaintPublishSchema.safeParse({
+      ...createValidPublishPayload(),
+      portraitPath: '   ',
+    });
+    expect(completePublishWithBlankPortrait.success).toBe(true);
+    if (completePublishWithBlankPortrait.success) {
+      expect(completePublishWithBlankPortrait.data.portraitPath).toBeNull();
+    }
+
+    const pngPortraitPublish = SaveSaintInputSchema.safeParse({
+      ...createValidPublishPayload(),
+      portraitPath: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.png',
+    });
+    expect(pngPortraitPublish.success).toBe(false);
+
+    const traversalPortraitPublish = SaintPublishSchema.safeParse({
+      ...createValidPublishPayload(),
+      portraitPath: '../aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg',
+    });
+    expect(traversalPortraitPublish.success).toBe(false);
 
     const completePublish = SaveSaintInputSchema.safeParse(createValidPublishPayload());
     expect(completePublish.success).toBe(true);
@@ -214,6 +266,61 @@ describe('Saint CMS schemas & slug helpers', () => {
       { slug: '', title: 'Evening Prayer', kind: 'Prayer', note: null, text: ['C'] },
     ]);
     expect(deduped.map((p) => p.slug)).toEqual(['prayer', 'prayer-2', 'evening-prayer']);
+  });
+});
+
+describe('Standalone novena CMS schemas', () => {
+  it('allows partial drafts while enforcing complete opening, closing, invocation, and 9 days on publish', () => {
+    const minimalDraft = StandaloneNovenaDraftSchema.safeParse({
+      slug: 'sacred-heart',
+      title: 'Novena to the Sacred Heart',
+      status: 'draft',
+    });
+
+    expect(minimalDraft.success).toBe(true);
+    if (minimalDraft.success) {
+      expect(minimalDraft.data.opening).toEqual([]);
+      expect(minimalDraft.data.closing).toEqual([DEFAULT_NOVENA_CLOSING]);
+      expect(minimalDraft.data.invocation).toBe('');
+      expect(minimalDraft.data.days).toEqual([]);
+      expect(minimalDraft.data.sortOrder).toBe(0);
+    }
+
+    const incompletePublish = StandaloneNovenaPublishSchema.safeParse({
+      slug: 'sacred-heart',
+      title: 'Novena to the Sacred Heart',
+      status: 'published',
+      opening: [],
+      invocation: '',
+      days: [{ theme: 'Day 1', text: 'Only one day.' }],
+    });
+    expect(incompletePublish.success).toBe(false);
+
+    const validPublish = SaveStandaloneNovenaInputSchema.safeParse({
+      slug: 'sacred-heart',
+      title: 'Novena to the Sacred Heart of Jesus',
+      subtitle: 'Nine days of trust in Christ',
+      whenPrayed: 'Before the Solemnity of the Sacred Heart, or any nine days.',
+      status: 'published',
+      opening: ['O most holy Heart of Jesus, fountain of every blessing.'],
+      invocation: 'Sacred Heart of Jesus, I place all my trust in You.',
+      days: Array.from({ length: 9 }, (_, index) => ({
+        theme: `Day ${index + 1}`,
+        text: `Reflection for day ${index + 1}.`,
+      })),
+    });
+
+    expect(validPublish.success).toBe(true);
+    if (validPublish.success) {
+      expect(validPublish.data.closing).toEqual([DEFAULT_NOVENA_CLOSING]);
+      expect(validPublish.data.sortOrder).toBe(0);
+    }
+
+    expect(
+      resolveUniqueStandaloneNovenaSlug('Novena to the Holy Spirit', [
+        'novena-to-the-holy-spirit',
+      ]),
+    ).toBe('novena-to-the-holy-spirit-2');
   });
 });
 

@@ -164,4 +164,115 @@ test.describe('Reader navigation, search, prayer reader, novena tracker, and fav
     ).toHaveText('MS');
     await expect(page.getByRole('heading', { name: 'Saint Joseph', exact: true })).toBeVisible();
   });
+
+  test('unauthenticated /prayers/novenas/sacred-heart-of-jesus returns HTTP 200 OG Preview Gate with zero novena prayer leak', async ({
+    page,
+  }) => {
+    const response = await page.goto('/prayers/novenas/sacred-heart-of-jesus');
+    expect(response).not.toBeNull();
+    expect(response!.status()).toBe(200);
+    expect(response!.headers()['x-saintly-auth']).toBe('gate');
+    expect(response!.headers()['cache-control']).toContain('no-store');
+
+    const rawHtml = await response!.text();
+    const visibleText = await page.locator('body').innerText();
+
+    await expect(
+      page.getByRole('heading', { name: 'Sign in to pray Novena to the Sacred Heart of Jesus' }),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Sign In' })).toHaveAttribute(
+      'href',
+      '/login?next=%2Fprayers%2Fnovenas%2Fsacred-heart-of-jesus',
+    );
+    await expect(page.getByRole('link', { name: 'Create Account' })).toHaveAttribute(
+      'href',
+      '/register?next=%2Fprayers%2Fnovenas%2Fsacred-heart-of-jesus',
+    );
+
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
+      'content',
+      /Novena to the Sacred Heart of Jesus/,
+    );
+    const ogDescription = await page
+      .locator('meta[property="og:description"]')
+      .getAttribute('content');
+    expect(ogDescription?.trim().length ?? 0).toBeGreaterThan(0);
+
+    for (const leakedFragment of [
+      'O my Jesus, you have said',
+      'Heart of Burning Love',
+      'pierced for our salvation',
+      'Meek and Humble of Heart',
+    ]) {
+      expect(rawHtml).not.toContain(leakedFragment);
+      expect(visibleText).not.toContain(leakedFragment);
+    }
+  });
+
+  test('authenticated standalone novena tracking surfaces in unified Active Novenas on / and /prayers with Reset days and Remove novena', async ({
+    page,
+  }) => {
+    const user = await createE2EUser({ role: 'user', prefix: 'standalone-novena-e2e' });
+    createdUserIds.push(user.id);
+
+    await signInViaMagicLinkCallback(page, user.email, '/prayers');
+
+    // Open Novenas tab -> General Devotion Novenas -> Sacred Heart of Jesus
+    await page.getByRole('tab', { name: 'Novenas' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'General Devotion Novenas' }),
+    ).toBeVisible();
+
+    await page
+      .locator('a[href="/prayers/novenas/sacred-heart-of-jesus"]')
+      .click();
+    await page.waitForURL((url) => url.pathname === '/prayers/novenas/sacred-heart-of-jesus');
+
+    // Verify 9 >= 44x44px day buttons at both 390x844 and 320x568
+    await assertNovenaDayTapTargets(page);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await assertNovenaDayTapTargets(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    // Mark Day 1 and save a private intention
+    await page.getByRole('button', { name: 'I prayed day 1' }).click();
+    await expect(page.getByText('1 of 9 days prayed')).toBeVisible();
+
+    const privateIntention = 'For renewal and peace in our family';
+    await page.getByLabel('Your private intention').fill(privateIntention);
+    await page.getByRole('button', { name: 'Save intention' }).click();
+    await expect(page.getByText('Private intention saved.')).toBeVisible();
+
+    // Verify unified Active Novenas on / (Today)
+    await page.goto('/');
+    const todayActiveSection = page.getByRole('region', { name: 'Active novenas' });
+    await expect(
+      todayActiveSection.getByRole('heading', { name: 'Novena to the Sacred Heart of Jesus' }),
+    ).toBeVisible();
+    await expect(todayActiveSection.getByText(privateIntention)).toBeVisible();
+    await expect(
+      todayActiveSection.getByRole('img', { name: '1 of 9 days prayed' }),
+    ).toBeVisible();
+
+    // Verify unified Active Novenas on /prayers (Novenas tab)
+    await page.goto('/prayers?tab=novenas');
+    const prayersActiveSection = page.getByRole('region', { name: 'Active Novenas' });
+    await expect(
+      prayersActiveSection.getByRole('heading', { name: 'Novena to the Sacred Heart of Jesus' }),
+    ).toBeVisible();
+    await expect(prayersActiveSection.getByText(privateIntention)).toBeVisible();
+
+    // Return to standalone novena -> Reset days preserves intention -> Remove novena clears progress
+    await prayersActiveSection.getByRole('link', { name: 'Pray Day 2' }).click();
+    await page.waitForURL((url) => url.pathname === '/prayers/novenas/sacred-heart-of-jesus');
+
+    await page.getByRole('button', { name: 'Reset days' }).click();
+    await expect(page.getByText('0 of 9 days prayed')).toBeVisible();
+    await expect(page.getByLabel('Your private intention')).toHaveValue(privateIntention);
+
+    await page.getByRole('button', { name: 'Remove novena' }).click();
+    await expect(page.getByText('Novena removed from your progress.')).toBeVisible();
+    await expect(page.getByText('0 of 9 days prayed')).toBeVisible();
+    await expect(page.getByLabel('Your private intention')).toHaveValue('');
+  });
 });

@@ -1,16 +1,21 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { SaintDetailView } from '@/components/reader/SaintDetailView';
 import { SaintsLibraryClient } from '@/components/reader/SaintsLibraryClient';
+import { loadPublicStandaloneNovenaOgPreview } from '@/lib/saints/novena-queries';
+import { loadPublicPrayerOgPreview } from '@/lib/saints/prayer-queries';
 import {
   buildSaintOgMetadata,
   derivePatronageTags,
   filterSaintsCatalog,
+  loadPublicSaintOgPreview,
   type PublicSaintOgPreview,
   type SaintDetailData,
   type SaintLibraryItem,
 } from '@/lib/saints/queries';
+import type { Database } from '@/lib/supabase/database.types';
 
 const mockRouterRefresh = vi.fn();
 const mockToggleSaintFavouriteAction = vi.fn();
@@ -282,6 +287,158 @@ describe('SaintsLibraryClient', () => {
     fireEvent.click(clearFiltersButton);
     expect(screen.getByText('Saint Anthony of Padua')).toBeInTheDocument();
   });
+
+  it('paginates 40+ saints at 36 per page with Show more saints and resets pagination when filters change', () => {
+    const largeCatalog: SaintLibraryItem[] = Array.from({ length: 42 }, (_, index) => {
+      const num = String(index + 1).padStart(2, '0');
+      return {
+        id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+        slug: `catalog-saint-${num}`,
+        name: `Saint Catalog ${num}`,
+        subtitle: `Witness ${num}`,
+        feast_month: index < 40 ? 3 : 7,
+        feast_day: (index % 28) + 1,
+        rank: 'Memorial',
+        patron_of: index < 38 ? ['Universal Faith'] : ['Other Cause'],
+        teaser: `Teaser for saint ${num}.`,
+        background: `Background story for saint ${num}.`,
+        portrait_path: null,
+        portrait_alt: `Portrait of Saint Catalog ${num}`,
+        portrait_pos_x: 50,
+        portrait_pos_y: 20,
+        tint_primary: '#0a2a59',
+        tint_secondary: '#1c4478',
+      };
+    });
+
+    render(
+      <SaintsLibraryClient
+        saints={largeCatalog}
+        favouriteSaintIds={[]}
+        activeDate={{ year: 2026, month: 3, day: 19 }}
+      />,
+    );
+
+    const catalogSection = screen.getByRole('region', { name: 'Saints catalog' });
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(36);
+    expect(screen.getByText('Showing 36 of 42 saints')).toBeInTheDocument();
+    expect(screen.queryByText('Saint Catalog 42')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more saints' }));
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(42);
+    expect(screen.getByText('Saint Catalog 42')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more saints' })).not.toBeInTheDocument();
+
+    // Changing month filter resets visible count back to 36
+    fireEvent.click(screen.getByRole('button', { name: 'Mar' }));
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(36);
+    expect(screen.getByText('Showing 36 of 40 saints')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more saints' }));
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(40);
+
+    // Changing patronage filter resets visible count back to 36
+    fireEvent.click(screen.getByRole('button', { name: 'Universal Faith' }));
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(36);
+    expect(screen.getByText('Showing 36 of 38 saints')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more saints' }));
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(38);
+
+    // Changing search query resets visible count back to 36
+    const searchInput = screen.getByLabelText('Search saints by name, feast day, or patronage');
+    fireEvent.change(searchInput, { target: { value: 'Saint Catalog' } });
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(36);
+    expect(screen.getByText('Showing 36 of 38 saints')).toBeInTheDocument();
+  });
+
+  it('caps patronage chips to top 15 with Show all / Show fewer toggle while keeping an active non-top-15 chip visible', () => {
+    const topTags = Array.from({ length: 15 }, (_, idx) => `TopTag ${String(idx + 1).padStart(2, '0')}`);
+    const rareTags = ['RareTag 16', 'RareTag 17', 'RareTag 18'];
+
+    const saintsWithManyPatronages: SaintLibraryItem[] = [
+      // Give each top tag a count of 2 so all 15 outrank rareTags (count 1)
+      ...topTags.flatMap((tag, idx) =>
+        [0, 1].map((dup) => ({
+          id: `10000000-0000-4000-8000-${String(idx * 2 + dup + 1).padStart(12, '0')}`,
+          slug: `top-saint-${idx + 1}-${dup + 1}`,
+          name: `Saint Top ${idx + 1}-${dup + 1}`,
+          subtitle: null,
+          feast_month: 5,
+          feast_day: (idx % 28) + 1,
+          rank: 'Memorial',
+          patron_of: [tag],
+          teaser: null,
+          background: 'Faithful servant of the Church.',
+          portrait_path: null,
+          portrait_alt: 'Portrait',
+          portrait_pos_x: 50,
+          portrait_pos_y: 20,
+          tint_primary: '#0a2a59',
+          tint_secondary: '#1c4478',
+        })),
+      ),
+      ...rareTags.map((tag, idx) => ({
+        id: `20000000-0000-4000-8000-${String(idx + 1).padStart(12, '0')}`,
+        slug: `rare-saint-${idx + 1}`,
+        name: `Saint Rare ${idx + 1}`,
+        subtitle: null,
+        feast_month: 9,
+        feast_day: idx + 1,
+        rank: 'Memorial',
+        patron_of: [tag],
+        teaser: null,
+        background: 'Faithful witness of the Gospel.',
+        portrait_path: null,
+        portrait_alt: 'Portrait',
+        portrait_pos_x: 50,
+        portrait_pos_y: 20,
+        tint_primary: '#0a2a59',
+        tint_secondary: '#1c4478',
+      })),
+    ];
+
+    render(
+      <SaintsLibraryClient
+        saints={saintsWithManyPatronages}
+        favouriteSaintIds={[]}
+        activeDate={{ year: 2026, month: 5, day: 1 }}
+      />,
+    );
+
+    const patronageGroup = screen.getByRole('group', { name: 'Filter by patronage' });
+    // All patronages + 15 top tags + Show all patronages = 17 buttons
+    expect(within(patronageGroup).getAllByRole('button')).toHaveLength(17);
+    expect(within(patronageGroup).getByRole('button', { name: 'TopTag 01' })).toBeInTheDocument();
+    expect(within(patronageGroup).getByRole('button', { name: 'TopTag 15' })).toBeInTheDocument();
+    expect(within(patronageGroup).queryByRole('button', { name: 'RareTag 16' })).not.toBeInTheDocument();
+    expect(within(patronageGroup).queryByRole('button', { name: 'RareTag 17' })).not.toBeInTheDocument();
+    expect(within(patronageGroup).queryByRole('button', { name: 'RareTag 18' })).not.toBeInTheDocument();
+
+    const expandBtn = within(patronageGroup).getByRole('button', { name: 'Show all patronages' });
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(expandBtn);
+
+    const collapseBtn = within(patronageGroup).getByRole('button', { name: 'Show fewer patronages' });
+    expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+    // All patronages + 18 tags + Show fewer patronages = 20 buttons
+    expect(within(patronageGroup).getAllByRole('button')).toHaveLength(20);
+    expect(within(patronageGroup).getByRole('button', { name: 'RareTag 16' })).toBeInTheDocument();
+    expect(within(patronageGroup).getByRole('button', { name: 'RareTag 17' })).toBeInTheDocument();
+    expect(within(patronageGroup).getByRole('button', { name: 'RareTag 18' })).toBeInTheDocument();
+
+    // Activate RareTag 17, then collapse back: RareTag 17 must remain visible & pressed
+    fireEvent.click(within(patronageGroup).getByRole('button', { name: 'RareTag 17' }));
+    fireEvent.click(collapseBtn);
+
+    expect(within(patronageGroup).queryByRole('button', { name: 'RareTag 16' })).not.toBeInTheDocument();
+    expect(within(patronageGroup).queryByRole('button', { name: 'RareTag 18' })).not.toBeInTheDocument();
+    const activeRareChip = within(patronageGroup).getByRole('button', { name: 'RareTag 17' });
+    expect(activeRareChip).toBeInTheDocument();
+    expect(activeRareChip).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Saint Rare 2')).toBeInTheDocument();
+    expect(screen.queryByText('Saint Rare 1')).not.toBeInTheDocument();
+  });
 });
 
 describe('SaintDetailView', () => {
@@ -375,5 +532,68 @@ describe('SaintDetailView', () => {
       });
     });
     expect(mockRouterRefresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Public OG preview loaders resilience', () => {
+  it('skips RPC for invalid slugs and degrades via console.warn (never console.error) on empty-code transport errors or throws', async () => {
+    const rpc = vi.fn();
+    const fakeSupabase = { rpc } as unknown as SupabaseClient<Database>;
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    try {
+      // Invalid non-slug paths return null without hitting RPC
+      expect(await loadPublicSaintOgPreview(fakeSupabase, 'favicon.ico')).toBeNull();
+      expect(await loadPublicPrayerOgPreview(fakeSupabase, '')).toBeNull();
+      expect(await loadPublicPrayerOgPreview(fakeSupabase, 'valid-slug', '../bad')).toBeNull();
+      expect(await loadPublicStandaloneNovenaOgPreview(fakeSupabase, 'NOT_A_SLUG')).toBeNull();
+      expect(rpc).not.toHaveBeenCalled();
+
+      // Empty-code transport error (e.g. Kong unreachable) warns with message and never calls console.error
+      rpc.mockResolvedValue({
+        data: null,
+        error: { code: '', message: 'TypeError: fetch failed' },
+      });
+
+      expect(await loadPublicSaintOgPreview(fakeSupabase, 'francis')).toBeNull();
+      expect(await loadPublicPrayerOgPreview(fakeSupabase, 'the-angelus')).toBeNull();
+      expect(
+        await loadPublicStandaloneNovenaOgPreview(fakeSupabase, 'sacred-heart-of-jesus'),
+      ).toBeNull();
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(
+        'loadPublicSaintOgPreview failed',
+        'TypeError: fetch failed',
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        'loadPublicPrayerOgPreview failed',
+        'TypeError: fetch failed',
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        'loadPublicStandaloneNovenaOgPreview failed',
+        'TypeError: fetch failed',
+      );
+
+      // Thrown network error also degrades cleanly without console.error
+      warnSpy.mockClear();
+      rpc.mockRejectedValue(new Error('ECONNREFUSED'));
+
+      expect(await loadPublicSaintOgPreview(fakeSupabase, 'joseph')).toBeNull();
+      expect(await loadPublicPrayerOgPreview(fakeSupabase, 'our-father')).toBeNull();
+      expect(await loadPublicStandaloneNovenaOgPreview(fakeSupabase, 'holy-spirit')).toBeNull();
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith('loadPublicSaintOgPreview failed', 'ECONNREFUSED');
+      expect(warnSpy).toHaveBeenCalledWith('loadPublicPrayerOgPreview failed', 'ECONNREFUSED');
+      expect(warnSpy).toHaveBeenCalledWith(
+        'loadPublicStandaloneNovenaOgPreview failed',
+        'ECONNREFUSED',
+      );
+    } finally {
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   });
 });

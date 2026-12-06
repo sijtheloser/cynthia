@@ -229,10 +229,55 @@ describe('Today query helpers', () => {
       intention: 'For my family',
     });
     expect(derived[1]).toMatchObject({
+      kind: 'saint',
       saintId: 's2',
       completedCount: 0,
       nextDay: 1,
       intention: 'Finding peace',
+    });
+
+    const merged = deriveActiveNovenas([
+      {
+        kind: 'saint',
+        saint_id: 's1',
+        saintSlug: 'joseph',
+        saintName: 'Saint Joseph',
+        novenaTitle: 'Novena to Saint Joseph',
+        completed_days: [true, false, false, false, false, false, false, false, false],
+        intention: null,
+        updated_at: '2026-03-18T08:00:00Z',
+      },
+      {
+        kind: 'standalone',
+        novena_id: 'n1',
+        novenaSlug: 'sacred-heart',
+        novenaTitle: 'Novena to the Sacred Heart',
+        subtitle: 'Devotion to the Heart of Christ',
+        completed_days: [true, true, false, false, false, false, false, false, false],
+        intention: 'For peace',
+        updated_at: '2026-03-19T09:00:00Z',
+      },
+    ]);
+
+    expect(merged).toHaveLength(2);
+    expect(merged[0]).toMatchObject({
+      kind: 'standalone',
+      key: 'standalone:n1',
+      href: '/prayers/novenas/sacred-heart',
+      title: 'Novena to the Sacred Heart',
+      subtitle: 'Devotion to the Heart of Christ',
+      nextDay: 3,
+      completedCount: 2,
+      intention: 'For peace',
+    });
+    expect(merged[1]).toMatchObject({
+      kind: 'saint',
+      key: 'saint:s1',
+      href: '/saints/joseph/novena',
+      title: 'Novena to Saint Joseph',
+      subtitle: 'Saint Joseph',
+      nextDay: 2,
+      completedCount: 1,
     });
   });
 
