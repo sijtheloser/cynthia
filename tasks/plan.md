@@ -6,7 +6,7 @@ Source of truth:
 
 ## Overview
 
-Build **SAINTLY**, a mobile-first Catholic devotional Progressive Web App (PWA) replacing the archived static prototype (`prototype/`) with a Next.js App Router + Supabase Pro + Vercel application. The app serves ~100–200 family members and friends across four core offerings — **Saint of the Day**, **Daily Prayers**, **Saints Library**, and **Novenas & Devotions** — behind mandatory passwordless accounts, while giving the curator a responsive `/admin` CMS to publish saints, prayers, and novenas independently.
+Build **SAINTLY**, a mobile-first Catholic devotional Progressive Web App (PWA) replacing the archived static prototype (`prototype/`) with a Next.js App Router + Supabase Pro + Vercel application. The app serves ~100–500 family members, relatives, friends, and community readers across four core offerings — **Saint of the Day**, **Daily Prayers**, **Saints Library**, and **Novenas & Devotions** — behind verified Email + Password accounts with a responsive overview Landing Page, while giving the curator a responsive `/admin` CMS to publish saints, daily prayers, and standalone 9-day novenas independently, plus a local liturgical-year saints importer (`mycatholic.life`).
 
 ## Architecture Decisions
 
@@ -16,6 +16,7 @@ Build **SAINTLY**, a mobile-first Catholic devotional Progressive Web App (PWA) 
 - **Universal HTTP 200 Sign-In Gate + `< 200 KB` JPEG OG Cards:** Middleware never 307-redirects shareable reader routes so WhatsApp/iMessage crawlers always receive rich OG metadata via narrow `SECURITY DEFINER` RPCs (`get_saint_og_preview`, `get_prayer_og_preview`) while unauthenticated browsers see a gated `no-store` Sign-In Gate with zero leaked content. Node.js `/api/og/saint/[slug]` uses static `.ttf` fonts + `sharp` JPEG compression under WhatsApp's size cap.
 - **Atomic CMS & EXIF-Stripped Immutable Portraits:** Admin portrait uploads normalize `HEIC/JPEG/PNG/WebP` via `sharp` into EXIF-stripped `<uuid>.jpg` files with dark-clamped tint extraction and no `anon` bucket listing. Multi-table saint saves run atomically via `public.admin_save_saint` RPC with draft-tolerant validation and locked published slugs.
 - **Auth-Guarded Offline PWA:** Serwist splits HTML vs `RSC: 1` caches, refuses to cache unauthenticated Sign-In Gates (`X-Saintly-Auth: authenticated` guard), keeps `/admin/**`, `/account`, `/login`, `/auth/**` strictly `NetworkOnly`, syncs an authenticated `IndexedDB` offline bundle/queue, and purges all user caches/storage cleanly on Sign Out.
+- **Full Liturgical-Year Catalog, Expanded Prayers & Standalone Novenas (Milestone 7):** Additive migration (`20261206000001_standalone_novenas_and_optional_portraits.sql`) relaxes `saints_published_completeness` so saints without an uploaded portrait can publish cleanly using the Marian monogram hero (`portrait_path = null`), adds `public.standalone_novenas` + `public.user_standalone_novena_progress` + `get_standalone_novena_og_preview` with InitPlan RLS, unifies saint and standalone novenas across `/`, `/prayers`, `/prayers/novenas/[slug]`, and offline sync, adds `/admin/novenas` + 365-day Saints/Admin catalog pagination & filters, expands `SEED_DAILY_PRAYERS` to ~24 verified public-domain prayers + 5 core standalone novenas + ~15–20 curated saint novenas/traditional prayers, and provides a local zero-new-dependency `npm run import:saints` CLI (`mycatholic.life`) that keeps verbatim third-party biographies out of Git while storing `source_url` attribution.
 
 ## Dependency Graph
 
@@ -67,6 +68,16 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
         First/Last Name Greeting, Initials Badge, /account Name & Change Password + E2E (23)
               │
               ▼ [Checkpoint 6: Complete]
+  Standalone Novenas & Optional-Portrait Migration, Types & Schemas (24)
+        │
+        ├── Standalone Novenas Reader, Unified Active Novenas, Actions & Offline Sync (25)
+        ├── /admin/novenas Curator CMS & 365-Day Catalog Ergonomics (26)
+        └── Expanded Public-Domain Daily Prayers, Curated Novenas Seed & mycatholic.life Importer (27)
+              │
+              ▼
+        Milestone 7 Unit, RLS Integration & Playwright E2E Verification (28)
+              │
+              ▼ [Checkpoint 7: Complete]
 ```
 
 ## Task List
@@ -118,12 +129,22 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 
 **Checkpoint 6 — Complete:** Responsive `/` Landing Page, shared-link WhatsApp OG + preview gate, 3-step verified `/register`, existence-aware `/login` + `/forgot-password`, First/Last Name personalization + `/account` Change Password, and all unit, RLS, E2E, contrast, and production build checks pass 100%.
 
+### Milestone 7: Full Liturgical-Year Saints Catalog, Expanded Prayers & Standalone Novenas
+- [ ] Task 24: Additive Migration (`standalone_novenas`, `user_standalone_novena_progress`, Optional-Portrait Publish), DB Types & Zod Schemas
+- [ ] Task 25: Standalone Novenas Reader (`/prayers/novenas/[slug]`), Unified Active Novenas, Server Actions & Offline Sync
+- [ ] Task 26: `/admin/novenas` Curator CMS & 365-Day Catalog Ergonomics (Saints Pagination/Chip Cap & Admin Filters)
+- [ ] Task 27: Expanded Public-Domain Daily Prayers (~24), Curated Novenas Seed & Local `mycatholic.life` Importer CLI
+- [ ] Task 28: Milestone 7 Unit, RLS Integration & Playwright E2E Verification
+
+**Checkpoint 7 — Complete:** Additive migration applies cleanly; standalone novenas work across `/`, `/prayers`, `/prayers/novenas/[slug]`, `/admin/novenas`, and offline sync; portrait-less saints publish cleanly with Marian monogram fallbacks; ~24 daily prayers + 5 core standalone novenas + curated saint prayers/novenas seed idempotently; `npm run import:saints -- --dry-run --limit=5` (and `--from-file`) pass; and full lint, typecheck, unit, contrast, RLS, Playwright E2E, and production build checks are green.
+
 ## Parallelization Opportunities
 
-- **Must be sequential:** Tasks 1 -> 2 -> 3 (foundation & schema), Tasks 4 -> 5 (auth clients before login/gate), Tasks 16 -> 17 -> 18 (offline SW before full E2E), and Tasks 19 -> (20 ║ 21) -> 22 -> 23 (Milestone 6 schema & shared helpers before UI/actions; `PasswordChecklist` from Task 21 reused in Task 22 & Task 23).
+- **Must be sequential:** Tasks 1 -> 2 -> 3 (foundation & schema), Tasks 4 -> 5 (auth clients before login/gate), Tasks 16 -> 17 -> 18 (offline SW before full E2E), Tasks 19 -> (20 ║ 21) -> 22 -> 23 (Milestone 6 schema & shared helpers before UI/actions; `PasswordChecklist` from Task 21 reused in Task 22 & Task 23), and Tasks 24 -> (25 ║ 26 ║ 27) -> 28 (Milestone 7 migration/types/schemas before downstream reader, admin, and seed/importer slices; full verification & E2E in Task 28 after Slices 7.2–7.4 land).
 - **Safe to parallelize after Checkpoint 2:** Tasks 6 (Seed/RLS tests) and 7 (`/account`), plus Tasks 8, 9, 10, and 12 once Task 4/5 contracts are locked.
 - **Safe to parallelize after Checkpoint 3:** Task 15 (Daily Prayers Admin) can proceed alongside Task 14 once Task 13 (Admin Shell) lands.
 - **Safe to parallelize in Milestone 6:** **Task 20 (Landing Page & Preview Gate)** and **Task 21 (3-Step `/register` & `PasswordChecklist`)** touch strictly disjoint files once Task 19 lands, and can be executed concurrently via **`/swarm`** with 2 dedicated workers (`workspace: "share"`).
+- **Safe to parallelize in Milestone 7:** Once Task 24 lands, **Task 25 (Standalone Novenas Reader, Actions & Offline Sync)**, **Task 26 (`/admin/novenas` CMS & 365-Day Catalog Ergonomics)**, and **Task 27 (Expanded Prayers, Curated Novenas Seed & Local Importer CLI)** touch disjoint file sets and can run concurrently via **`/swarm`** (`workspace: "share"`), with the coordinator keeping shared root files (`package.json`, `tasks/*`, `handoff.md`) centrally integrated.
 
 ## Risks and Mitigations
 
@@ -136,3 +157,6 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 | Unfinished registration accounts (verified email in Step 2, abandoned before Step 3 password) | Med | Track `password_configured boolean not null default false` protected by `guard_profile_update()` so `/login` routes unfinished accounts cleanly to `/register` Step 1/3 instead of failing silently. |
 | WhatsApp rejecting oversized PNG OG previews or Satori crashing on WebP | Med | Normalize all portraits to `.jpg` at upload and compress `ImageResponse` via `sharp` to `< 200 KB` JPEG. |
 | Next.js `RSC: 1` vs `text/html` cache key collisions offline | Med | Explicit cache-key differentiation in Serwist SW plus authenticated `/api/offline-pack` `IndexedDB` fallback. |
+| PostgREST 1,000-row cap truncating `saint_prayers` in `/api/offline-pack` at 365+ saints | Med | Paginate `saint_prayers` fetches inside `/api/offline-pack` and default missing standalone-novena arrays in older IDB snapshots to `[]` for smooth upgrades. |
+| `mycatholic.life` HTML layout variance, anti-bot throttling, or canonical slug drift | Med | Isolate parsing inside unit-tested `src/lib/saints/mycatholic-parser.ts`, enforce polite `--delay-ms=750` throttling without bypassing anti-bot/CAPTCHA gates, support `--from-file=<json>` fallback, and preserve canonical slugs (`joseph`, `anthony`, `padre-pio`, `therese`, `francis`). |
+| Re-running `seed` or `import:saints` accidentally wiping user novena progress or favourites | High | Upsert `saints`, `saint_novenas`, and `standalone_novenas` in-place (never delete-and-reinsert parent rows that cascade to `user_favourites`, `user_novena_progress`, or `user_standalone_novena_progress`). |

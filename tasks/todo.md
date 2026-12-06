@@ -446,3 +446,117 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 - [x] All 23 tasks (Milestones 1–6) and all updated Success Criteria in `docs/spec/saintly-v1.md` verified and passing
 - [x] Full unit, contrast, RLS integration, Playwright E2E, and production build green
 - [x] Ready for final user review and Stage 2 launch
+
+---
+
+## Milestone 7: Full Liturgical-Year Saints Catalog, Expanded Prayers & Standalone Novenas
+
+### Task 24: Additive Migration (`standalone_novenas`, `user_standalone_novena_progress`, Optional-Portrait Publish), DB Types & Zod Schemas
+**Description:** Author additive SQL migration `supabase/migrations/20261206000001_standalone_novenas_and_optional_portraits.sql` relaxing `saints_published_completeness` to allow `portrait_path is null` (while keeping the immutable `<uuid>.jpg` regex when provided), creating `public.standalone_novenas` and `public.user_standalone_novena_progress` with `is_valid_novena_days(days)` and `set_updated_at` triggers, adding InitPlan RLS policies (published-or-admin reads, admin-only writes on `standalone_novenas`, per-user published-only writes on `user_standalone_novena_progress`), and creating narrow `SECURITY DEFINER` RPC `public.get_standalone_novena_og_preview(p_slug text)` granted to `anon, authenticated`. Update `src/lib/supabase/database.types.ts`, update `SaintPublishBaseSchema.portraitPath` in `src/lib/saints/schemas.ts` to use `DraftPortraitPathSchema`, and create `src/lib/saints/standalone-novena-schemas.ts`.
+**Acceptance criteria:**
+- [ ] `20261206000001_standalone_novenas_and_optional_portraits.sql` applies cleanly via `npx supabase db push --local` with zero breaking changes to `saint_novenas`, `user_novena_progress`, or `admin_save_saint`.
+- [ ] `saints` accepts `status = 'published'` when `portrait_path is null` (falling back to the Marian monogram hero) while still rejecting invalid non-UUID portrait paths.
+- [ ] `src/lib/supabase/database.types.ts`, `src/lib/saints/schemas.ts`, and `src/lib/saints/standalone-novena-schemas.ts` compile cleanly under `strict: true` with zero `any`.
+**Verification:**
+- [ ] `npx supabase db push --local`
+- [ ] `npm run lint && npm run typecheck && npm test`
+**Dependencies:** Task 23
+**Files likely touched:**
+- `supabase/migrations/20261206000001_standalone_novenas_and_optional_portraits.sql`
+- `src/lib/supabase/database.types.ts`
+- `src/lib/saints/schemas.ts`
+- `src/lib/saints/standalone-novena-schemas.ts`
+**Estimated scope:** Medium (4 files)
+
+### Task 25: Standalone Novenas Reader (`/prayers/novenas/[slug]`), Unified Active Novenas, Server Actions & Offline Sync
+**Description:** Extend reader queries (`src/lib/saints/queries.ts`, `src/lib/saints/prayer-queries.ts`, `src/lib/saints/novena-queries.ts`) with a unified `ActiveNovenaItem` union (`kind: 'saint' | 'standalone'`), `loadStandaloneNovenaPageData`, and `loadPublicStandaloneNovenaOgPreview`. Add validated Server Actions (`toggleStandaloneNovenaDayAction`, `saveStandaloneNovenaIntentionAction`, `resetStandaloneNovenaDaysAction`, `removeStandaloneNovenaAction`) in `src/lib/saints/user-actions.ts`. Generalize `NovenaTracker` for saint and standalone targets, create `src/app/(reader)/prayers/novenas/[slug]/page.tsx` (HTTP `200` OG metadata + `SignInGate` unauthenticated, distraction-free `5+4` tracker authenticated), surface unified Active Novenas + **General Devotion Novenas** on `/` and `/prayers`, and extend `/api/offline-pack`, `src/lib/offline/idb.ts`, `OfflineSyncProvider.tsx`, and `src/app/(reader)/layout.tsx` with `standaloneNovenas`, `standaloneNovenaProgress`, `'standalone_novena_day'` queued mutations, backward-compatible defaults, and paginated `saint_prayers` fetching.
+**Acceptance criteria:**
+- [ ] Unauthenticated `/prayers/novenas/[slug]` emits HTTP `200`, `Cache-Control: private, no-store`, `X-Saintly-Auth: gate`, public OG metadata from `get_standalone_novena_og_preview`, and zero novena prayer/reflection body in the RSC payload.
+- [ ] Authenticated readers can toggle any of the 9 `>= 44×44px` day buttons, save a private intention, `Reset days` (keeping intention), and `Remove novena` on `/prayers/novenas/[slug]`; progress appears in unified Active Novenas on `/` and `/prayers`.
+- [ ] `/api/offline-pack` paginates `saint_prayers` past 1,000 rows, includes `standaloneNovenas` and `standaloneNovenaProgress`, and `OfflineSyncProvider` flushes queued `'standalone_novena_day'` mutations on reconnect while preserving full Sign-Out purge.
+**Verification:**
+- [ ] `npm run lint && npm run typecheck && npm test`
+**Dependencies:** Task 24 *(disjoint from Tasks 26 & 27 — safe to parallelize via `/swarm`)*
+**Files likely touched:**
+- `src/lib/saints/queries.ts`
+- `src/lib/saints/prayer-queries.ts`
+- `src/lib/saints/novena-queries.ts`
+- `src/lib/saints/user-actions.ts`
+- `src/components/reader/NovenaTracker.tsx`
+- `src/app/(reader)/prayers/novenas/[slug]/page.tsx`
+- `src/app/(reader)/page.tsx`
+- `src/components/reader/PrayersHubClient.tsx`
+- `src/lib/offline/idb.ts`
+- `src/app/api/offline-pack/route.ts`
+- `src/components/reader/OfflineSyncProvider.tsx`
+- `src/app/(reader)/layout.tsx`
+**Estimated scope:** Large
+
+### Task 26: `/admin/novenas` Curator CMS & 365-Day Catalog Ergonomics
+**Description:** Build the responsive `/admin/novenas` CMS (`page.tsx`, `new/page.tsx`, `[id]/page.tsx`, `actions.ts`, and `StandaloneNovenaForm.tsx` with Split `>= 960px` / `Edit | Live Preview` `< 960px` and published slug locking) and wire `Novenas` nav, counts, and `+ Add Novena` CTA into `/admin` layout, overview dashboard, and `admin-queries.ts`. Scale reader & admin lists for 365-day catalogs: add 36-item pagination (*"Show more saints"*) and top-15 patronage chip capping (*"Show all patronages"* toggle, `>= 44px` tap targets) in `SaintsLibraryClient.tsx`, add Month filter, *"Missing portrait"* quick filter, and pagination in `AdminSaintsListClient.tsx`, and update `SaintForm.tsx` portrait helper copy to reflect optional portrait publishing.
+**Acceptance criteria:**
+- [ ] Admin can create, draft, live-preview (desktop & mobile), publish, unpublish, and delete standalone novenas in `/admin/novenas` with slug locked once `published_at` is set; non-admins remain blocked by middleware, page guard, `requireAdmin()`, and RLS.
+- [ ] `SaintsLibraryClient.tsx` renders 36 saints per page with *"Show more saints"* and caps patronage chips to top 15 with an expand toggle; `AdminSaintsListClient.tsx` filters cleanly by month and missing portraits with pagination.
+- [ ] `SaintForm.tsx` allows publishing a saint without an uploaded portrait (displaying the Marian monogram hero in live preview) while preserving full `sharp` portrait upload & focal-point workflows when a photo is added.
+**Verification:**
+- [ ] `npm run lint && npm run typecheck && npm test`
+**Dependencies:** Task 24 *(disjoint from Tasks 25 & 27 — safe to parallelize via `/swarm`)*
+**Files likely touched:**
+- `src/app/admin/novenas/page.tsx`
+- `src/app/admin/novenas/new/page.tsx`
+- `src/app/admin/novenas/[id]/page.tsx`
+- `src/app/admin/novenas/actions.ts`
+- `src/components/admin/StandaloneNovenaForm.tsx`
+- `src/app/admin/layout.tsx`
+- `src/app/admin/page.tsx`
+- `src/lib/saints/admin-queries.ts`
+- `src/components/reader/SaintsLibraryClient.tsx`
+- `src/components/admin/AdminSaintsListClient.tsx`
+- `src/components/admin/SaintForm.tsx`
+**Estimated scope:** Large
+
+### Task 27: Expanded Public-Domain Daily Prayers (~24), Curated Novenas Seed & Local `mycatholic.life` Importer CLI
+**Description:** Expand `SEED_DAILY_PRAYERS` in `src/lib/saints/seed-data.ts` from 12 to ~24 verified public-domain Catholic prayers across `morning`, `evening`, `devotion`, and `common`. Create `src/lib/saints/novena-seed-data.ts` containing the 5 core standalone novenas (*Sacred Heart of Jesus*, *Holy Spirit*, *Divine Mercy*, *Novena of Surrender*, *Our Lady of Perpetual Help*), ~15–20 curated saint/Marian novenas, and famous traditional public-domain saint prayers keyed by canonical slug; update `scripts/seed.ts` to seed them idempotently without deleting user novena progress. Build zero-new-dependency pure parser `src/lib/saints/mycatholic-parser.ts` (preserving canonical slugs `joseph`, `anthony`, `padre-pio`, `therese`, `francis`) and local CLI `scripts/import-mycatholic-saints.ts` (`"import:saints"` in `package.json`) supporting `--dry-run`, `--month=`, `--limit=`, `--status=published|draft`, `--from-file=<json>`, `--delay-ms=750`, `sharp` portrait normalization into `saint-portraits/<uuid>.jpg` with `null` fallback, `source_url` attribution, polite throttling (never bypassing CAPTCHA/anti-bot gates), and merging curated prayers/novenas safely.
+**Acceptance criteria:**
+- [ ] `npm run seed` idempotently seeds ~24 public-domain daily prayers, 5 core standalone novenas, and curated saint prayers/novenas without wiping existing `user_novena_progress` or `user_standalone_novena_progress`.
+- [ ] `src/lib/saints/mycatholic-parser.ts` extracts liturgical calendar links and saint fields cleanly from HTML/JSON fixtures while preserving canonical slugs (`joseph`, `anthony`, `padre-pio`, `therese`, `francis`).
+- [ ] `npm run import:saints -- --dry-run --limit=5` (and `--from-file=<json>`) runs cleanly with zero new npm dependencies and zero verbatim third-party biographies committed to Git.
+**Verification:**
+- [ ] `npm run seed`
+- [ ] `npm run import:saints -- --dry-run --limit=5`
+- [ ] `npm run lint && npm run typecheck && npm test`
+**Dependencies:** Task 24 *(disjoint from Tasks 25 & 26 — safe to parallelize via `/swarm`; `package.json` updated centrally)*
+**Files likely touched:**
+- `src/lib/saints/seed-data.ts`
+- `src/lib/saints/novena-seed-data.ts`
+- `src/lib/saints/mycatholic-parser.ts`
+- `scripts/seed.ts`
+- `scripts/import-mycatholic-saints.ts`
+- `package.json`
+**Estimated scope:** Large
+
+### Task 28: Milestone 7 Unit, RLS Integration & Playwright E2E Verification
+**Description:** Author comprehensive unit tests (`tests/unit/mycatholic-parser.test.ts`, `tests/unit/standalone-novenas.test.tsx`), extend `tests/unit/admin-saint-schemas.test.ts` (optional portrait publish) and `tests/unit/saints-library-and-detail.test.tsx` (36-item pagination & top-15 patronage chip toggle), add PostgreSQL RLS and RPC assertions in `tests/integration/rls.test.ts` for `standalone_novenas`, `user_standalone_novena_progress`, and `get_standalone_novena_og_preview`, add Playwright E2E coverage in `e2e/` for `/prayers/novenas/[slug]` (signed-out OG gate + signed-in 9-day progress) and `/admin/novenas`, and run the complete verification gate.
+**Acceptance criteria:**
+- [ ] Unit tests cover `mycatholic-parser`, standalone novena schemas/tracker/offline queue, optional-portrait publishing, Saints pagination/chip capping, and WCAG AA contrast (`tests/unit/contrast.test.ts` passes with zero `#d6a644` violations).
+- [ ] `tests/integration/rls.test.ts` proves `anon` cannot read `standalone_novenas`, non-admins cannot mutate `standalone_novenas`, `user_standalone_novena_progress` blocks draft novena UUIDs and isolates private intentions across users, and `get_standalone_novena_og_preview` skips drafts.
+- [ ] Playwright E2E verifies `/prayers/novenas/[slug]` (unauthenticated HTTP `200` OG gate + authenticated 9-day progress) and `/admin/novenas` CRUD without skipping or relaxing any existing assertions.
+**Verification:**
+- [ ] `npm run lint && npm run typecheck && npm test`
+- [ ] `npx supabase db push --local && npm run seed && npm run test:rls`
+- [ ] `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e && npm run build`
+**Dependencies:** Tasks 25, 26, 27
+**Files likely touched:**
+- `tests/unit/mycatholic-parser.test.ts`
+- `tests/unit/standalone-novenas.test.tsx`
+- `tests/unit/admin-saint-schemas.test.ts`
+- `tests/unit/saints-library-and-detail.test.tsx`
+- `tests/integration/rls.test.ts`
+- `e2e/reader-and-novena.spec.ts`
+- `e2e/admin-cms.spec.ts`
+**Estimated scope:** Medium
+
+### Checkpoint 7: After Tasks 24–28
+- [ ] All 28 tasks (Milestones 1–7) and all 7 Success Criteria in `docs/spec/saintly-v1.md` verified and passing
+- [ ] Full unit, contrast, RLS integration, Playwright E2E, importer dry-run, and production build green
+- [ ] Ready for user review, commit, and Stage 2 launch
