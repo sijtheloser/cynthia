@@ -12,7 +12,12 @@
     "test:rls": "vitest run --config vitest.integration.config.ts",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "seed": "tsx scripts/seed.ts"
+    "seed": "tsx scripts/seed.ts",
+    "import:saints": "tsx scripts/import-mycatholic-saints.ts",
+    "upsert:saint": "tsx scripts/upsert-saint.ts",
+    "sync:portraits": "tsx scripts/upsert-saint.ts --sync-portraits",
+    "sync:calendar": "tsx scripts/upsert-saint.ts --sync-calendar",
+    "fetch:saint-source": "tsx scripts/fetch-saint-source.ts"
   },
   "dependencies": {
     "@fontsource/eb-garamond": "^5.2.0",

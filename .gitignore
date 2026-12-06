@@ -33,3 +33,9 @@ supabase/.branches/
 Thumbs.db
 *.tsbuildinfo
 next-env.d.ts
+
+# Local saint imports & date-keyed portraits (never commit third-party media/texts)
+imports/*
+!imports/portraits/
+imports/portraits/*
+!imports/portraits/README.md
