@@ -6,10 +6,10 @@
 
 ## Coverage Summary
 
-- **Unique calendar dates populated:** 8 / 366
-- **Total saint entries:** 8 (8 published, 0 draft)
-- **Missing portraits (Marian monogram fallback):** 0
-- **Last synced:** 2026-12-06T20:38:23.602Z
+- **Unique calendar dates populated:** 22 / 366
+- **Total saint entries:** 22 (22 published, 0 draft)
+- **Missing portraits (Marian monogram fallback):** 13
+- **Last synced:** 2026-12-06T21:23:35.430Z
 
 ## Monthly Coverage
 
@@ -26,7 +26,7 @@
 | September | 1 / 30 | 1 |
 | October | 2 / 31 | 2 |
 | November | 0 / 30 | 0 |
-| December | 1 / 31 | 1 |
+| December | 15 / 31 | 15 |
 
 ## Populated Dates
 
@@ -66,4 +66,18 @@
 
 | Date | Saint | Slug | Status | Portrait | Prayers | Novena | Source |
 | --- | --- | --- | --- | --- | ---: | --- | --- |
+| 12-01 | Saint Charles de Foucauld | `charles-de-foucauld` | published | Monogram | 1 | No | https://www.vaticannews.va/en/saints/12/01/saint-charles-de-foucauld.html |
+| 12-02 | Saint Bibiana | `bibiana` | published | Monogram | 1 | No | https://www.catholic.org/saints/saint.php?saint_id=168 |
+| 12-03 | Saint Francis Xavier | `francis-xavier` | published | Monogram | 1 | No | https://www.vaticannews.va/en/saints/12/03/st--francis--saverio--jesuit---apostle-of-the-indies--patron-of-.html |
+| 12-04 | Saint John Damascene | `john-damascene` | published | Monogram | 1 | No | https://www.catholicculture.org/culture/liturgicalyear/calendar/day.cfm?date=2025-12-04 |
+| 12-05 | Saint Sabbas | `sabbas` | published | Monogram | 1 | No | https://www.catholicculture.org/culture/liturgicalyear/calendar/day.cfm?date=2025-12-05 |
+| 12-06 | Saint Nicholas | `nicholas` | published | Monogram | 1 | No | https://www.catholicculture.org/culture/liturgicalyear/calendar/day.cfm?date=2025-12-06 |
+| 12-07 | Saint Ambrose | `ambrose` | published | Uploaded | 1 | No | https://www.vaticannews.va/en/saints/12/07/st--ambrose--bishop-of-milan-and-doctor-of-the-church.html |
 | 12-08 | Immaculate Conception of the Blessed Virgin Mary | `immaculate-conception-of-the-blessed-virgin-mary` | published | Uploaded | 1 | No | https://mycatholic.life/saints/saints-of-the-liturgical-year/ |
+| 12-09 | Saint Juan Diego Cuauhtlatoatzin | `juan-diego` | published | Monogram | 1 | No | https://www.catholicculture.org/culture/liturgicalyear/calendar/day.cfm?date=2025-12-09 |
+| 12-10 | Our Lady of Loreto | `our-lady-of-loreto` | published | Monogram | 2 | No | https://press.vatican.va/content/salastampa/en/bollettino/pubblico/2019/10/31/191031e.html |
+| 12-11 | Saint Damasus I | `damasus-i` | published | Monogram | 1 | No | https://www.catholicculture.org/culture/liturgicalyear/calendar/day.cfm?date=2025-12-11 |
+| 12-12 | Our Lady of Guadalupe | `our-lady-of-guadalupe` | published | Monogram | 1 | Yes | https://www.vaticannews.va/en/saints/12/12/b--mary-virgin-of--guadalupe.html |
+| 12-13 | Saint Lucy | `lucy` | published | Monogram | 1 | No | https://www.vaticannews.va/en/saints/12/13/st--lucy--virgin-and-martyr-of--syracuse.html |
+| 12-14 | Saint John of the Cross | `john-of-the-cross` | published | Monogram | 2 | No | https://www.catholicculture.org/culture/liturgicalyear/calendar/day.cfm?date=2026-12-14 |
+| 12-15 | Saint Virginia Centurione Bracelli | `virginia-centurione-bracelli` | published | Monogram | 0 | No | https://www.catholicculture.org/culture/liturgicalyear/calendar/day.cfm?date=2026-12-15 |

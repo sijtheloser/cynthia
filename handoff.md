@@ -20,8 +20,9 @@ Before making any edits, spawning `/swarm` workers, or creating commits, read th
   - **Milestone 7 Docs & Plan:** `docs/intent/saintly.md`, `docs/spec/saintly-v1.md`, `docs/deployment-runbook.md` (`8eee87e`), plus `tasks/plan.md`, `tasks/todo.md`, `handoff.md` (`95a0473`).
   - **Milestone 7 Core Implementation, OG Resilience Fix & Full Test Suite (`14a0a1f`):** Tasks 24–28 (`standalone_novenas`, `user_standalone_novena_progress`, optional-portrait publish, `/prayers/novenas/[slug]`, unified Active Novenas, `/admin/novenas`, 365-day Saints/Admin pagination & filters, 24 daily prayers + 5 standalone novenas + curated saint prayers/novenas, `mycatholic-parser`, `import-mycatholic-saints.ts`, OG preview `console.warn` / slug-validation resilience, and full unit/RLS/Playwright E2E tests).
   - **`/add-saint` Skill, Date-Keyed Portrait Sync, Primary-Source Fetcher & Updated README (`e58a4cb`):** `.agents/skills/add-saint/SKILL.md`, `.gitignore` rules for `imports/*` (tracking only `imports/portraits/README.md`), `src/lib/saints/{local-portraits,calendar-ledger,source-fetcher}.ts`, `scripts/{upsert-saint,fetch-saint-source}.ts`, `package.json` scripts, unit tests, and rewritten root `README.md`.
-  - **Tracking & Calendar Ledger:** `tasks/plan.md`, `tasks/todo.md`, `tasks/saints-calendar.md`, and `handoff.md` (committed right after `e58a4cb`).
-- **Review / Git State:** `Committed & clean — Milestone 7 (Checkpoint 7) complete` (verified: `npm run lint` PASS, `npm run typecheck` PASS, `npm test` 25/25 files / 202/202 tests including `contrast.test.ts`, `npm run test:rls` 7/7, `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e` 13/13, `npm run build` PASS; `dummy.md` remains an untracked local user note — keep unstaged and untouched; commits are local on `main` awaiting user confirmation before any `git push`).
+  - **Tracking & Calendar Ledger (`0db8876`):** `tasks/plan.md`, `tasks/todo.md`, `tasks/saints-calendar.md`, and `handoff.md`.
+  - **December 1–15 Saints Calendar Sync:** Added and independently fact-checked 14 new saints (`12-01`..`12-07`, `12-09`..`12-15`, skipping already-populated `12-08`) via `/swarm` `/add-saint`, syncing `tasks/saints-calendar.md` to `22 / 366` dates.
+- **Review / Git State:** `Committed & pushed to origin/main — Milestone 7 (Checkpoint 7) complete` (verified: `npm run lint` PASS, `npm run typecheck` PASS, `npm test` 25/25 files / 202/202 tests including `contrast.test.ts`, `npm run test:rls` 7/7, `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e` 13/13, `npm run build` PASS; `dummy.md` remains an untracked local user note — keep unstaged and untouched).
 
 ---
 
@@ -29,7 +30,7 @@ Before making any edits, spawning `/swarm` workers, or creating commits, read th
 
 ### Next Work Options
 1. **Populate Liturgical-Year Saints & Portraits:**
-   - Use `/add-saint` (manual paste from `mycatholic.life` or `/swarm invoke add-saint skill for <date range>` gated by a mandatory dedicated `fact-checker` worker) — reads `tasks/saints-calendar.md` first to skip already-populated dates (`8 / 366` currently in local Supabase) and auto-syncs `tasks/saints-calendar.md` on every write.
+   - Use `/add-saint` (manual paste from `mycatholic.life` or `/swarm invoke add-saint skill for <date range>` gated by a mandatory dedicated `fact-checker` worker) — reads `tasks/saints-calendar.md` first to skip already-populated dates (`22 / 366` currently in local Supabase, including all of `12-01`..`12-15`) and auto-syncs `tasks/saints-calendar.md` on every write.
    - Drop date-named portrait photos (`MM-DD.<ext>` or `MM-DD-<slug>.<ext>`) into `.gitignore`d `imports/portraits/` and run `npm run sync:portraits` (`-- --force` to replace existing).
 2. **Stage 2 Production Launch:**
    - Follow `docs/deployment-runbook.md` (Cloudflare `.com`/`.app` domain + DNS, Resend `mail.<domain>` SPF/DKIM/DMARC, Supabase Pro + `npx supabase db push` + `npm run seed` + migrating/syncing saints & portraits, Cloudflare Turnstile, Vercel env vars including `INITIAL_ADMIN_EMAILS`, and curator onboarding).
