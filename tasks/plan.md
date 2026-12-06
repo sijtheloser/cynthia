@@ -130,11 +130,11 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 **Checkpoint 6 — Complete:** Responsive `/` Landing Page, shared-link WhatsApp OG + preview gate, 3-step verified `/register`, existence-aware `/login` + `/forgot-password`, First/Last Name personalization + `/account` Change Password, and all unit, RLS, E2E, contrast, and production build checks pass 100%.
 
 ### Milestone 7: Full Liturgical-Year Saints Catalog, Expanded Prayers & Standalone Novenas
-- [ ] Task 24: Additive Migration (`standalone_novenas`, `user_standalone_novena_progress`, Optional-Portrait Publish), DB Types & Zod Schemas
-- [ ] Task 25: Standalone Novenas Reader (`/prayers/novenas/[slug]`), Unified Active Novenas, Server Actions & Offline Sync
-- [ ] Task 26: `/admin/novenas` Curator CMS & 365-Day Catalog Ergonomics (Saints Pagination/Chip Cap & Admin Filters)
-- [ ] Task 27: Expanded Public-Domain Daily Prayers (~24), Curated Novenas Seed & Local `mycatholic.life` Importer CLI
-- [ ] Task 28: Milestone 7 Unit, RLS Integration & Playwright E2E Verification
+- [x] Task 24: Additive Migration (`standalone_novenas`, `user_standalone_novena_progress`, Optional-Portrait Publish), DB Types & Zod Schemas
+- [x] Task 25: Standalone Novenas Reader (`/prayers/novenas/[slug]`), Unified Active Novenas, Server Actions & Offline Sync
+- [x] Task 26: `/admin/novenas` Curator CMS & 365-Day Catalog Ergonomics (Saints Pagination/Chip Cap & Admin Filters)
+- [x] Task 27: Expanded Public-Domain Daily Prayers (~24), Curated Novenas Seed & Local `mycatholic.life` Importer CLI
+- [x] Task 28: Milestone 7 Unit, RLS Integration & Playwright E2E Verification
 
 **Checkpoint 7 — Complete:** Additive migration applies cleanly; standalone novenas work across `/`, `/prayers`, `/prayers/novenas/[slug]`, `/admin/novenas`, and offline sync; portrait-less saints publish cleanly with Marian monogram fallbacks; ~24 daily prayers + 5 core standalone novenas + curated saint prayers/novenas seed idempotently; `npm run import:saints -- --dry-run --limit=5` (and `--from-file`) pass; and full lint, typecheck, unit, contrast, RLS, Playwright E2E, and production build checks are green.
 
