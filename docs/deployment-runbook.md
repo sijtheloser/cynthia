@@ -103,6 +103,7 @@ npx supabase db push
    - `supabase/migrations/20261125000001_saintly_v1_schema.sql` (core tables, `profiles`, `saints`, `saint_prayers`, `saint_novenas`, `daily_prayers`, `user_favourites`, `user_novena_progress`, triggers, `admin_save_saint`, `get_saint_og_preview`, `get_prayer_og_preview`, RLS policies, and `saint-portraits` bucket)
    - `supabase/migrations/20261127000001_fix_guard_profile_update.sql` (hardened `SECURITY INVOKER` `guard_profile_update()` trigger)
    - `supabase/migrations/20261130000001_auth_names_and_password_state.sql` (`first_name`, `last_name`, `password_configured`, case-insensitive `profiles_email_lower_idx`, and updated profile sync/guard triggers)
+   - `supabase/migrations/20261206000001_standalone_novenas_and_optional_portraits.sql` (Milestone 7: optional-portrait publish relaxation on `saints_published_completeness`, `standalone_novenas`, `user_standalone_novena_progress`, InitPlan RLS policies, and `get_standalone_novena_og_preview` RPC)
 
 3. **Verify Storage Bucket & RLS Security in Supabase Studio -> SQL Editor:**
 
@@ -244,10 +245,22 @@ npm run seed
 ### What `scripts/seed.ts` Does Against Production
 
 - Reads the 5 bundled public-domain portraits from `scripts/seed-assets/` (`joseph.jpg`, `anthony.jpg`, `padre-pio.jpg`, `therese.jpg`, `francis.jpg`), normalizes them via `sharp` into baseline JPEGs, and uploads them to `saint-portraits` under immutable `<uuid>.jpg` keys (`00000000-0000-4000-8000-000000000001.jpg` through `...000005.jpg`).
-- Upserts the **5 starter saints** (`joseph`, `anthony`, `padre-pio`, `therese`, `francis`) with their prayers and 9-day novenas, plus **12 starter daily & common prayers** (`morning-offering`, `guardian-angel`, `act-of-contrition`, `evening-examen`, `the-angelus`, `regina-caeli`, `memorare`, `st-michael`, `our-father`, `hail-mary`, `glory-be`, `hail-holy-queen`).
+- Upserts the **5 starter saints** (`joseph`, `anthony`, `padre-pio`, `therese`, `francis`) with their prayers and 9-day novenas, **~24 verified public-domain daily & common prayers** across `morning`, `evening`, `devotion`, and `common`, **5 core standalone 9-day novenas** (*Sacred Heart of Jesus*, *Holy Spirit*, *Divine Mercy*, *Novena of Surrender*, *Our Lady of Perpetual Help*), and curated saint prayers/novenas (merging without wiping user novena progress).
 - **Automatically skips local demo accounts:** `scripts/seed.ts` checks `isLocalSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL)`. Because production is non-localhost, it **will NOT create** `admin@saintly.app` or `reader@saintly.app`.
 
-Clear the shell variables (`Remove-Item Env:SUPABASE_SERVICE_ROLE_KEY` in PowerShell or close the terminal) immediately after seeding completes.
+### Optional Step 7b — Full 365-Day Liturgical Saints Import (`npm run import:saints`)
+
+To populate the full liturgical-year saints catalog from `mycatholic.life` (keeping verbatim third-party text out of Git with `source_url` attribution and `sharp`-normalized portraits or Marian monogram fallback), run a dry run first with ephemeral shell credentials before importing:
+
+```bash
+# Dry-run 5 saints first to verify parsing and connectivity
+npm run import:saints -- --dry-run --limit=5
+
+# Populate production with polite throttling (or pass --month=1..12 / --from-file=<path.json>)
+npm run import:saints -- --status=published --delay-ms=750
+```
+
+Clear the shell variables (`Remove-Item Env:SUPABASE_SERVICE_ROLE_KEY` in PowerShell or close the terminal) immediately after seeding/importing completes.
 
 ---
 
@@ -271,7 +284,9 @@ Follow this walkthrough to onboard your aunt (or any additional family curator) 
    - **Focal framing:** Tap directly on the saint's face in **`FocalPointPicker`** so the portrait crops naturally on phones without clipping heads.
    - **Save Draft anytime:** Tap **Save Draft** while still gathering text or portraits — drafts remain completely invisible to family readers and link-preview crawlers.
    - **Check Mobile Preview:** On desktop (`>= 960px`), review the live **`390px` Mobile Preview** beside the form; on phone/iPad portrait (`< 960px`), switch using the sticky **`Edit | Live Preview`** toggle at the top of the editor.
-   - **Publish:** Once Name, Feast Day, Portrait, Background (`>= 20` characters), and at least 1 Life paragraph are filled in (Prayers & 9-Day Novena are optional), tap **Publish**. Note that a saint's URL slug locks after first publish so previously shared WhatsApp links never break; you can **Unpublish** back to Draft anytime without losing the slug or original publish date.
+   - **Publish:** Once Name, Feast Day, Background (`>= 20` characters), and at least 1 Life paragraph are filled in (Portrait is recommended but optional — omitting it renders the Marian monogram hero cleanly; Prayers & 9-Day Novena are optional), tap **Publish**. Note that a saint's URL slug locks after first publish so previously shared WhatsApp links never break; you can **Unpublish** back to Draft anytime without losing the slug or original publish date.
+6. **Managing Standalone 9-Day Novenas (`/admin/novenas`):**
+   - Open **Novenas** in the `/admin` bar to add, edit, live-preview, publish, or unpublish general devotion novenas (such as *Sacred Heart of Jesus*, *Holy Spirit*, *Divine Mercy*, *Novena of Surrender*, or *Our Lady of Perpetual Help*) using the same responsive Split / `Edit | Live Preview` workflow and published slug lock.
 
 ---
 

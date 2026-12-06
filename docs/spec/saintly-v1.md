@@ -67,9 +67,9 @@ Derived directly from the user's palette swatch (`#0a2a59`, `#d6a644`, `#ffffff`
 
 | Tab | Route | Purpose & Sections (top to bottom) |
 | --- | --- | --- |
-| **Today** | `/` | *(Signed out: responsive `960px` **Landing Page** overview of the 4 pillars with **Create Account** `/register` & **Sign In** `/login` CTAs.)*<br>*(Signed in:)*<br>1. Personalized greeting (`"Good morning, [FirstName]"` / `"Good afternoon, [FirstName]"` / `"Good evening, [FirstName]"`, falling back gracefully if blank) + local date + Account initials badge<br>2. **Time-aware Daily Prayer shortcut:** First `published` `daily_prayers` row in active local bucket (`morning` `< 12:00`, `devotion` `12:00–17:59`, `evening` `>= 18:00`) ordered by `sort_order asc, slug asc`, falling back to `common` if bucket is empty (omitted if 0 daily/common prayers exist)<br>3. **Active Novenas strip:** Shown when user has `1..8 completed days` OR a non-empty `intention`; shows `Day X of 9`, intention snippet, and 1-tap `Pray Day X` CTA<br>4. **Saint of the Day hero card** (or calm empty state if `0` published saints exist)<br>5. **Co-feast banner** *(conditional)*: Shown right below Hero when 2+ published saints share today's feast date<br>6. **A word for today quote card** *(omitted gracefully if `message_quote` is null)*<br>7. **Quick actions** (`Pray with [ShortName]` and/or `Novena`, rendered individually only when the saint has prayers or a novena)<br>8. **Upcoming feast days:** Next 3–5 upcoming saints (`daysUntilFeast >= 1`, strictly excluding Today's hero saint) |
-| **Saints** | `/saints` | **Saints Library:** Instant search bar matching `name`, `subtitle`, `patron_of`, and feast date formats (`"March 19"`, `"19 March"`, `"Mar 19"`) + Month filter (`All`, `Jan–Dec`) + Patronage filter chips derived dynamically from published `patron_of` tags. |
-| **Prayers** | `/prayers` | Segmented top toggle inside one calm view:<br>- **Daily** *(default)*: Morning Prayers · Evening Prayers · Catholic Devotions · Common Prayers<br>- **Novenas**: User's Active Novenas at top + browseable Saint Novenas with `>= 3:1` `--gold-ui` 9-day progress bars<br>- **Saint Prayers**: Searchable/grouped prayers organized by saint (expandable/grouped so 40+ saints stay calm) |
+| **Today** | `/` | *(Signed out: responsive `960px` **Landing Page** overview of the 4 pillars with **Create Account** `/register` & **Sign In** `/login` CTAs.)*<br>*(Signed in:)*<br>1. Personalized greeting (`"Good morning, [FirstName]"` / `"Good afternoon, [FirstName]"` / `"Good evening, [FirstName]"`, falling back gracefully if blank) + local date + Account initials badge<br>2. **Time-aware Daily Prayer shortcut:** First `published` `daily_prayers` row in active local bucket (`morning` `< 12:00`, `devotion` `12:00–17:59`, `evening` `>= 18:00`) ordered by `sort_order asc, slug asc`, falling back to `common` if bucket is empty (omitted if 0 daily/common prayers exist)<br>3. **Active Novenas strip:** Unified strip merging both active saint-linked novenas and active standalone novenas (`kind: 'saint' | 'standalone'`) when user has `1..8 completed days` OR a non-empty `intention`; shows `Day X of 9`, intention snippet, and 1-tap `Pray Day X` CTA<br>4. **Saint of the Day hero card** (or calm empty state if `0` published saints exist)<br>5. **Co-feast banner** *(conditional)*: Shown right below Hero when 2+ published saints share today's feast date<br>6. **A word for today quote card** *(omitted gracefully if `message_quote` is null)*<br>7. **Quick actions** (`Pray with [ShortName]` and/or `Novena`, rendered individually only when the saint has prayers or a novena)<br>8. **Upcoming feast days:** Next 3–5 upcoming saints (`daysUntilFeast >= 1`, strictly excluding Today's hero saint) |
+| **Saints** | `/saints` | **Saints Library:** Instant search bar matching `name`, `subtitle`, `patron_of`, and feast date formats (`"March 19"`, `"19 March"`, `"Mar 19"`) + Month filter (`All`, `Jan–Dec`) + Patronage filter chips derived dynamically from published `patron_of` tags (capped to top 15 with a *"Show all patronages"* toggle at `>= 44px` height) + 36-item pagination with *"Show more saints"* so a 365-day catalog stays fast on mobile. |
+| **Prayers** | `/prayers` | Segmented top toggle inside one calm view:<br>- **Daily** *(default)*: Morning Prayers · Evening Prayers · Catholic Devotions · Common Prayers<br>- **Novenas**: User's unified Active Novenas (saint + standalone) at top + **General Devotion Novenas** (`standalone_novenas`) + browseable **Saint Novenas** (`saint_novenas`) with `>= 3:1` `--gold-ui` 9-day progress bars<br>- **Saint Prayers**: Searchable/grouped prayers organized by saint (expandable/grouped so 40–365+ saints stay calm) |
 | **Favourites** | `/favourites` | Synced saved saints with feast countdown, teaser (or `background` excerpt fallback), quick `Read story` link, conditional `Pray` link (omitted if saint has no prayers/novena), and empty state linking to Today's saint. |
 
 ### Detail, Reader, Auth & Sharing Routes
@@ -81,6 +81,7 @@ Derived directly from the user's palette swatch (`#0a2a59`, `#d6a644`, `#ffffff`
 | `/saints/[slug]/prayers/[prayerSlug]` | Hidden | Focused prayer reader (`A / A` size controls, `(parenthetical)` rubric styling only, optional note, link to novena if present). |
 | `/saints/[slug]/novena` | Hidden | Responsive **`5 + 4` (or `3×3` `< 360px`) grid of `>= 44×44px` circular day buttons**, completion banner, optional **Private Intention** input, daily theme + reflection, opening/closing prayers, `I prayed day X`, `Reset days` (resets `completed_days` to `false[9]` while keeping `intention`), and `Remove novena` (deletes `user_novena_progress` row). |
 | `/prayers/[slug]` | Hidden | Focused reader for Daily Prayers (`morning`, `evening`, `devotion`, `common`). |
+| `/prayers/novenas/[slug]` | Hidden | Distraction-free 9-day tracker for published `standalone_novenas`, reusing `NovenaTracker` (`5 + 4` / `3×3` `>= 44×44px` circular day buttons, private intention, `Reset days` vs `Remove novena`), enforcing HTTP `200` OG metadata (`get_standalone_novena_og_preview`) + `SignInGate` when unauthenticated. |
 | `/account` | Hidden | User full name (`first_name` + `last_name`) and email, editable **First Name & Last Name** form, collapsible **Change Password** card (verifies current password -> sets new password using the 4-rule checklist), theme selector (`System \| Light \| Dark`), default reader text size, `Sign Out` (triggers full offline cache/storage purge), `Delete My Account & Data` (server-side deletion via service role + sign out), and `"Open Curator Admin"` button visible *only* when `role === 'admin'`. |
 | `/register` | Hidden | **3-step guided registration** (Email + Password exclusively; no social OAuth):<br>- **Step 1 (Name & Email):** `First Name` (`1..60`), `Last Name` (`1..60`), `Email` (pre-filled from `?email=`), and Cloudflare Turnstile. Checks `profiles` by `lower(email)` via server-only `service_role` after Turnstile `siteverify`: if `password_configured = true`, prompts the user to Sign In with a 1-tap link to `/login?email=...&next=...`; otherwise sends a **6-digit verification code** (`signInWithOtp` with `shouldCreateUser: true`, `captchaToken`, and `first_name`/`last_name` metadata) to confirm the email is valid and working.<br>- **Step 2 (Verify Email Code):** In-screen 6-digit code input (`verifyOtp({ email, token, type: 'email' })`) with Resend (30s cooldown) and Edit email/name controls.<br>- **Step 3 (Setup Password):** `Password` + `Confirm Password` with Show/Hide toggle and live 4-rule checklist (**8+ characters, 1 uppercase letter, 1 lowercase letter, 1 number**, plus **Passwords match**). Server action sets password via `service_role`, saves `first_name`, `last_name`, `display_name`, and `password_configured = true`, runs idempotent `INITIAL_ADMIN_EMAILS` admin promotion, and redirects to `safeNextPath`. |
 | `/login` | Hidden | **Existence-aware Email + Password login** (no Google OAuth):<br>- Inputs for `Email` (username, pre-filled from `?email=`), `Password` (with Show/Hide toggle), Cloudflare Turnstile, and `"Forgot password?"` link (`/forgot-password?email=...&next=...`).<br>- Server action verifies Turnstile via Cloudflare `siteverify` first, then checks `profiles` by `lower(email)`:<br>  - **Email not found:** Prompts user to create an account first with a 1-tap link to `/register?email=<email>&next=<safeNext>`.<br>  - **Email exists, setup incomplete (`!password_configured` or unconfirmed):** Prompts user to finish setting up their account on `/register?email=<email>&next=<safeNext>`.<br>  - **Email confirmed & configured:** Verifies password via `signInWithPassword`, runs idempotent `INITIAL_ADMIN_EMAILS` admin promotion, and redirects to `safeNextPath` (or shows `"Incorrect password. Please try again or reset your password."`). |
@@ -96,8 +97,8 @@ Derived directly from the user's palette swatch (`#0a2a59`, `#d6a644`, `#ffffff`
 
 ### Universal Landing Page, Preview Gate & Public WhatsApp Link Previews
 
-Because individual accounts are mandatory, **never** issue HTTP `307` redirects in middleware on shareable reader routes (`/`, `/saints/[slug]`, `/saints/[slug]/prayers`, `/saints/[slug]/prayers/[prayerSlug]`, `/saints/[slug]/novena`, `/prayers/[slug]`):
-1. `generateMetadata()` calls narrow `SECURITY DEFINER` RPCs (`get_saint_og_preview` or `get_prayer_og_preview`) returning only safe preview fields for `published` rows (using `teaser` -> `fallback_excerpt` when `message_quote` is null).
+Because individual accounts are mandatory, **never** issue HTTP `307` redirects in middleware on shareable reader routes (`/`, `/saints/[slug]`, `/saints/[slug]/prayers`, `/saints/[slug]/prayers/[prayerSlug]`, `/saints/[slug]/novena`, `/prayers/[slug]`, `/prayers/novenas/[slug]`):
+1. `generateMetadata()` calls narrow `SECURITY DEFINER` RPCs (`get_saint_og_preview`, `get_prayer_og_preview`, or `get_standalone_novena_og_preview`) returning only safe preview fields for `published` rows (using `teaser` -> `fallback_excerpt` when `message_quote` is null).
 2. Each page checks `await supabase.auth.getUser()` (never `getSession()`):
    - **If unauthenticated on `/`:** Emit HTTP `200` with `Cache-Control: private, no-store` and header `X-Saintly-Auth: gate`. Render the responsive `960px` **SAINTLY Landing Page** (`LandingPage`) highlighting the 4 devotional pillars with **Create Account** (`/register`) and **Sign In** (`/login`) CTAs — **zero protected content serialized into the RSC payload.**
    - **If unauthenticated on shared deep links (`/saints/**`, `/prayers/**`, `/favourites`):** Emit HTTP `200` with `Cache-Control: private, no-store` and header `X-Saintly-Auth: gate`. Render the calm **SAINTLY Preview Gate** (`SignInGate`) showing only the public preview title/feast + brief overview of SAINTLY with **Sign In** (`/login?next=...`) and **Create Account** (`/register?next=...`) buttons — **never querying or serializing `background`, `life`, prayer texts, novenas, or user state into the RSC payload.**
@@ -109,10 +110,11 @@ Protected by `middleware.ts`, every `/admin/**/page.tsx` via `supabase.auth.getU
 
 | Route | Purpose |
 | --- | --- |
-| `/admin` | Overview: counts of Published/Draft saints and daily prayers, Today's scheduled Saint of the Day preview, and `+ Add Saint` / `+ Add Daily Prayer` buttons. |
-| `/admin/saints` | Searchable list of all saints (`Published` / `Draft` badges, feast date, prayer/novena presence). |
-| `/admin/saints/new` & `/admin/saints/[id]` | Responsive split-pane (`Form + 390px Mobile Preview` >= 960px; `Edit \| Live Preview` toggle < 960px):<br>- **Required to publish:** Name, Feast Day (`Month` + valid `Day`), Portrait upload (accepts `JPEG/PNG/WebP/HEIC/HEIF` up to `15 MB`; processed server-side by `sharp` to strip EXIF/GPS, validate magic bytes, resize max `1600px`, encode baseline `.jpg`, save as immutable `<uuid>.jpg`, delete replaced/removed orphans, and auto-extract luminance-clamped dark tints `<= 0.18` relative luminance + tap-to-center focal point), Story (`background` + `life`).<br>- **Optional collapsible cards:** Identity & Patronage (`subtitle`, `rank`, `lived`, `patron_of`, `honours`, `teaser`), Message & Quote (`quote`, `source`, `reflection`), Saint Prayers, 9-Day Novena, Credits & Source (`portrait_credit`, `https://` `source_url`).<br>- **Slug policy:** Auto-generated via NFD diacritic stripping (`Thérèse` -> `therese`) with `-2` collision suffixing; **locked once `published_at` is set** so shared WhatsApp URLs never break.<br>- Actions: `Save Draft` (allows missing portrait/story), `Publish` / `Unpublish` (preserves original `published_at`), `Delete` (with confirmation + storage cleanup). |
+| `/admin` | Overview: counts of Published/Draft saints, daily prayers, and standalone novenas, Today's scheduled Saint of the Day preview, and `+ Add Saint` / `+ Add Daily Prayer` / `+ Add Novena` buttons. |
+| `/admin/saints` | Searchable list of all saints (`Published` / `Draft` badges, feast date, prayer/novena presence) with Month filter, `"Missing portrait"` quick filter, and pagination for managing 200–365+ saints. |
+| `/admin/saints/new` & `/admin/saints/[id]` | Responsive split-pane (`Form + 390px Mobile Preview` >= 960px; `Edit \| Live Preview` toggle < 960px):<br>- **Required to publish:** Name, Feast Day (`Month` + valid `Day`), Story (`background` + `life`).<br>- **Recommended (optional on publish):** Portrait upload (accepts `JPEG/PNG/WebP/HEIC/HEIF` up to `15 MB`; processed server-side by `sharp` to strip EXIF/GPS, validate magic bytes, resize max `1600px`, encode baseline `.jpg`, save as immutable `<uuid>.jpg`, delete replaced/removed orphans, and auto-extract luminance-clamped dark tints `<= 0.18` relative luminance + tap-to-center focal point; when omitted, `portrait_path = null` renders the Marian monogram hero cleanly).<br>- **Optional collapsible cards:** Identity & Patronage (`subtitle`, `rank`, `lived`, `patron_of`, `honours`, `teaser`), Message & Quote (`quote`, `source`, `reflection`), Saint Prayers, 9-Day Novena, Credits & Source (`portrait_credit`, `https://` `source_url`).<br>- **Slug policy:** Auto-generated via NFD diacritic stripping (`Thérèse` -> `therese`) with `-2` collision suffixing; **locked once `published_at` is set** so shared WhatsApp URLs never break.<br>- Actions: `Save Draft` (allows missing portrait/story), `Publish` / `Unpublish` (preserves original `published_at`), `Delete` (with confirmation + storage cleanup). |
 | `/admin/prayers` & `/admin/prayers/new` & `/admin/prayers/[id]` | Manage `daily_prayers`: Title, Category (`morning`, `evening`, `devotion`, `common`), Kind/Attribution, optional Note, Prayer Text (multi-paragraph with `(parenthetical rubric)` hint), Draft/Published toggle, Live Mobile Reader Preview. |
+| `/admin/novenas` & `/admin/novenas/new` & `/admin/novenas/[id]` | Manage standalone 9-day novenas (`standalone_novenas`): Title, Subtitle, When Prayed, Opening/Closing prayers, Invocation, 9 Daily Themes & Reflections, Sort Order, Draft/Published toggle (slug locked once `published_at` is set), and responsive Split (`>= 960px`) / `Edit \| Live Preview` (`< 960px`) mobile preview. |
 
 ---
 
@@ -353,11 +355,13 @@ create table public.saints (
   updated_by uuid references public.profiles (id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  -- Milestone 7 migration (20261206000001_standalone_novenas_and_optional_portraits.sql)
+  -- relaxes saints_published_completeness to allow portrait_path is null (Marian monogram fallback)
+  -- while retaining the immutable <uuid>.jpg regex check whenever a portrait is uploaded.
   constraint saints_published_completeness check (
     status = 'draft'
     or (
       btrim(name) <> ''
-      and portrait_path is not null
       and btrim(background) <> ''
       and cardinality(life) >= 1
     )
@@ -472,6 +476,59 @@ create table public.user_novena_progress (
 create trigger user_novena_set_updated_at
   before update on public.user_novena_progress
   for each row execute function public.set_updated_at();
+
+-- Standalone / general devotion 9-day novenas (Milestone 7)
+create table public.standalone_novenas (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique check (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
+  title text not null check (btrim(title) <> '' and char_length(title) <= 160),
+  subtitle text check (subtitle is null or char_length(subtitle) <= 180),
+  when_prayed text check (when_prayed is null or char_length(when_prayed) <= 180),
+  opening text[] not null check (
+    array_ndims(opening) = 1 and cardinality(opening) >= 1 and array_position(opening, null) is null
+  ),
+  closing text[] not null default array['Pray one Our Father, one Hail Mary and one Glory Be.'] check (
+    array_ndims(closing) = 1 and cardinality(closing) >= 1 and array_position(closing, null) is null
+  ),
+  invocation text not null check (btrim(invocation) <> '' and char_length(invocation) <= 200),
+  days jsonb not null check (public.is_valid_novena_days(days)),
+  sort_order integer not null default 0,
+  status text not null default 'draft' check (status in ('draft', 'published')),
+  published_at timestamptz,
+  created_by uuid references public.profiles (id) on delete set null,
+  updated_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index standalone_novenas_status_sort_idx
+  on public.standalone_novenas (status, sort_order, slug);
+
+create trigger standalone_novenas_set_updated_at
+  before update on public.standalone_novenas
+  for each row execute function public.set_updated_at();
+
+-- Per-user 9-day progress & optional private intention for standalone novenas (Milestone 7)
+create table public.user_standalone_novena_progress (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  novena_id uuid not null references public.standalone_novenas (id) on delete cascade,
+  completed_days boolean[] not null
+    default array[false,false,false,false,false,false,false,false,false]
+    check (
+      array_ndims(completed_days) = 1
+      and cardinality(completed_days) = 9
+      and array_position(completed_days, null) is null
+    ),
+  intention text check (intention is null or char_length(intention) <= 500),
+  started_at timestamptz not null default now(),
+  completed_at timestamptz,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, novena_id)
+);
+
+create trigger user_standalone_novena_set_updated_at
+  before update on public.user_standalone_novena_progress
+  for each row execute function public.set_updated_at();
 ```
 
 ### 5.2 Transactional Admin Save & Narrow Public OG Preview RPCs
@@ -554,11 +611,32 @@ $$;
 
 revoke all on function public.get_prayer_og_preview(text, text) from public;
 grant execute on function public.get_prayer_og_preview(text, text) to anon, authenticated;
+
+create or replace function public.get_standalone_novena_og_preview(p_slug text)
+returns table (
+  slug text,
+  title text,
+  subtitle text,
+  when_prayed text
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select n.slug, n.title, n.subtitle, n.when_prayed
+  from public.standalone_novenas n
+  where n.slug = p_slug and n.status = 'published'
+  limit 1;
+$$;
+
+revoke all on function public.get_standalone_novena_og_preview(text) from public;
+grant execute on function public.get_standalone_novena_og_preview(text) to anon, authenticated;
 ```
 
 ### 5.3 Row-Level Security (RLS) & Storage Policies
 
-All reader queries in Next.js must also explicitly pass `.eq('status', 'published')` and use `saints!inner(...)` on joins from `user_favourites` / `user_novena_progress` so (a) admins viewing reader routes see the exact same published catalog/Saint of the Day as relatives, and (b) unpublishing a saint never produces null-join runtime crashes.
+All reader queries in Next.js must also explicitly pass `.eq('status', 'published')` and use `saints!inner(...)` / `standalone_novenas!inner(...)` on joins from `user_favourites`, `user_novena_progress`, and `user_standalone_novena_progress` so (a) admins viewing reader routes see the exact same published catalog/Saint of the Day as relatives, and (b) unpublishing a saint or standalone novena never produces null-join runtime crashes.
 
 ```sql
 alter table public.profiles enable row level security;
@@ -568,6 +646,8 @@ alter table public.saint_novenas enable row level security;
 alter table public.daily_prayers enable row level security;
 alter table public.user_favourites enable row level security;
 alter table public.user_novena_progress enable row level security;
+alter table public.standalone_novenas enable row level security;
+alter table public.user_standalone_novena_progress enable row level security;
 
 -- Profiles: strictly own row (admin promotion uses server-only service_role; zero bulk user-email exposure)
 create policy "profiles_select_own"
@@ -674,6 +754,36 @@ create policy "user_novena_own_all"
     and exists (select 1 from public.saints s where s.id = saint_id and s.status = 'published')
   );
 
+-- Standalone Novenas (Milestone 7)
+create policy "standalone_novenas_select_published_or_admin"
+  on public.standalone_novenas for select to authenticated
+  using (status = 'published' or (select public.is_admin()));
+
+create policy "standalone_novenas_admin_insert"
+  on public.standalone_novenas for insert to authenticated
+  with check ((select public.is_admin()));
+
+create policy "standalone_novenas_admin_update"
+  on public.standalone_novenas for update to authenticated
+  using ((select public.is_admin()))
+  with check ((select public.is_admin()));
+
+create policy "standalone_novenas_admin_delete"
+  on public.standalone_novenas for delete to authenticated
+  using ((select public.is_admin()));
+
+-- User Standalone Novena Progress: strictly isolated per user + published novenas only
+create policy "user_standalone_novena_own_all"
+  on public.user_standalone_novena_progress for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check (
+    (select auth.uid()) = user_id
+    and exists (
+      select 1 from public.standalone_novenas n
+      where n.id = novena_id and n.status = 'published'
+    )
+  );
+
 -- Storage bucket: immutable server-normalized JPEG portraits (5 MB max)
 -- Note: bucket public = true allows direct CDN GET by UUID key without granting anon .list() on storage.objects.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -711,12 +821,17 @@ create policy "portraits_admin_delete"
 ### Seed Data Migration (`scripts/seed.ts`)
 
 1. **Local bundled portraits (`scripts/seed-assets/`):** Commit local copies of the 5 public-domain portraits from `prototype` under `scripts/seed-assets/` and normalize them through `sharp` into `<uuid>.jpg` in `saint-portraits` during `npm run seed` — zero runtime or CI dependency on `wikimedia.org`.
-2. **Migrate all 5 prototype saints** (`joseph`, `anthony`, `padre-pio`, `therese`, `francis`) including `honours`, biographies, quotes, saint prayers, and 9-day novenas. *(Note: per `prototype/README.md`, prototype biographies and novena reflections should be reviewed by the aunt before opening to the full family list.)*
-3. **Migrate the 4 prototype common prayers** (`our-father`, `hail-mary`, `glory-be`, `hail-holy-queen`) into `daily_prayers` under `category = 'common'`.
-4. **Seed starter Daily Prayers & Devotions** (`status = 'published'`):
-   - **Morning:** *Traditional Morning Offering*, *Prayer to One's Guardian Angel*
-   - **Evening:** *Act of Contrition*, *Evening Examen & Night Prayer*
-   - **Catholic Devotions:** *The Angelus*, *Regina Caeli*, *The Memorare*, *Prayer to Saint Michael the Archangel*
+2. **Migrate all 5 prototype saints** (`joseph`, `anthony`, `padre-pio`, `therese`, `francis`) including `honours`, biographies, quotes, saint prayers, and 9-day novenas.
+3. **Expanded Daily Prayers & Devotions (`SEED_DAILY_PRAYERS` in `src/lib/saints/seed-data.ts`, `status = 'published'`):** Keep the 12 core traditional prayers (4 common + 8 starter Morning/Evening/Devotion prayers) and expand to ~24 verified public-domain Catholic prayers across all four categories (`morning`, `evening`, `devotion`, `common` — e.g., Acts of Faith/Hope/Love, *Sub Tuum Praesidium*, *Anima Christi*, *Prayer Before Meals / Grace After Meals*, *Morning Consecration to Mary*, *Divine Mercy Chaplet*, *Litany of Loreto / Litany of Humility*, *Fatima Prayers*, and *Night Examination of Conscience*).
+4. **Curated Novenas & Traditional Saint Prayers (`src/lib/saints/novena-seed-data.ts`):**
+   - **5 Core Standalone Novenas (`standalone_novenas`):** *Sacred Heart of Jesus*, *Holy Spirit*, *Divine Mercy*, *Novena of Surrender*, and *Our Lady of Perpetual Help*.
+   - **~15–20 Curated Saint & Marian Novenas** plus **famous traditional public-domain saint prayers** (e.g., St. Francis, St. Joseph, St. Patrick, St. Teresa of Ávila, St. Thomas Aquinas, St. Padre Pio, St. Thérèse) keyed by canonical saint slug and merged idempotently without wiping `user_novena_progress` or `user_standalone_novena_progress`.
+
+### Liturgical-Year Saints Importer (`scripts/import-mycatholic-saints.ts`)
+
+1. **Local CLI command (`npm run import:saints`):** Resumable, idempotent CLI backed by pure HTML/JSON parser `src/lib/saints/mycatholic-parser.ts` (zero new npm dependencies) that imports the full liturgical-year saints calendar from `https://mycatholic.life/saints/saints-of-the-liturgical-year/` directly into the configured Supabase database.
+2. **CLI flags:** `--dry-run`, `--month=1..12`, `--limit=N`, `--status=published|draft` (default `published`), `--from-file=<path.json>` (offline/manual JSON fallback), and `--delay-ms=750` polite rate-limiting. Stops and reports cleanly if any anti-bot/CAPTCHA gate is encountered (never bypasses challenges).
+3. **Attribution, slugs & portrait normalization:** Keeps verbatim third-party biographies out of Git while persisting `source_url` attribution on each saint row; preserves canonical slugs (`joseph`, `anthony`, `padre-pio`, `therese`, `francis`) so existing shared links and E2E tests never break; normalizes downloaded portraits with `sharp` into `saint-portraits/<uuid>.jpg` (falling back cleanly to `portrait_path = null` Marian monogram hero if a portrait is unavailable); merges each saint's source closing prayer alongside curated traditional prayers/novenas from `novena-seed-data.ts` without deleting `user_novena_progress` or `user_favourites`.
 
 ---
 
@@ -727,8 +842,8 @@ create policy "portraits_admin_delete"
   - **Precache:** App shell, `/offline` fallback, SVG icons, and self-hosted `EB Garamond` fonts.
   - **CacheFirst:** Immutable `<uuid>.jpg` assets in `saint-portraits` (bounded LRU expiration).
   - **NetworkOnly (never cached):** `/admin/**`, `/account`, `/login`, `/register`, `/forgot-password`, `/auth/**`, `/api/**` (except `/api/offline-pack`).
-  - **HTML vs. RSC Separation + Auth Cache Guard:** Separate caches (`saintly-pages-html` vs. `saintly-pages-rsc` keyed by `request.headers.get('RSC') === '1'`) covering `/`, `/saints`, `/saints/[slug]`, `/saints/[slug]/prayers`, `/saints/[slug]/prayers/[prayerSlug]`, `/saints/[slug]/novena`, `/prayers`, `/prayers/[slug]`, and `/favourites`. A Serwist `cacheWillUpdate` plugin **refuses to cache any response lacking `X-Saintly-Auth: authenticated`** so HTTP `200` Sign-In Gates (`X-Saintly-Auth: gate`, `Cache-Control: private, no-store`) never poison offline storage.
-  - **Authenticated Offline Sync (`IndexedDB`):** Signed-in sessions sync a compact `/api/offline-pack` JSON snapshot of published saints/prayers/novenas and user state to `IndexedDB`, plus a lightweight mutation queue for offline `Favourite` and `Novena` day toggles (flushed automatically when reconnecting, with clear status toast).
+  - **HTML vs. RSC Separation + Auth Cache Guard:** Separate caches (`saintly-pages-html` vs. `saintly-pages-rsc` keyed by `request.headers.get('RSC') === '1'`) covering `/`, `/saints`, `/saints/[slug]`, `/saints/[slug]/prayers`, `/saints/[slug]/prayers/[prayerSlug]`, `/saints/[slug]/novena`, `/prayers`, `/prayers/[slug]`, `/prayers/novenas/[slug]`, and `/favourites`. A Serwist `cacheWillUpdate` plugin **refuses to cache any response lacking `X-Saintly-Auth: authenticated`** so HTTP `200` Sign-In Gates (`X-Saintly-Auth: gate`, `Cache-Control: private, no-store`) never poison offline storage.
+  - **Authenticated Offline Sync (`IndexedDB`):** Signed-in sessions sync a compact `/api/offline-pack` JSON snapshot of published saints, prayers, saint novenas, standalone novenas (`standaloneNovenas`), and user state (`novenaProgress`, `standaloneNovenaProgress`) to `IndexedDB` (with backward-compatible empty-array defaults for older cached snapshots and paginated `saint_prayers` fetching so 365+ saints never truncate past PostgREST's 1,000-row cap), plus a lightweight mutation queue for offline `Favourite`, `Novena` day, and `'standalone_novena_day'` toggles (flushed automatically when reconnecting, with clear status toast).
   - **Mandatory Sign-Out Purge:** `Sign Out` (and `onAuthStateChange` `SIGNED_OUT` or `user.id` switch) deletes `saintly-pages-html`, `saintly-pages-rsc`, clears `IndexedDB` offline pack/queue, and deletes user-scoped `localStorage` entries before redirecting to `/login` — preventing User B or an unauthenticated viewer on a shared family device from reading User A's private novena intentions or gated stories.
 
 ---
@@ -751,7 +866,8 @@ npm run build                # Production Next.js build (including Serwist servi
 
 # Database & seed
 npx supabase db push         # Apply migrations in supabase/migrations/
-npm run seed                 # Run scripts/seed.ts (normalizes bundled portraits + seeds catalog)
+npm run seed                 # Run scripts/seed.ts (normalizes bundled portraits + seeds catalog & standalone novenas)
+npm run import:saints        # Run scripts/import-mycatholic-saints.ts (--dry-run, --month=, --limit=, --from-file=)
 ```
 
 ### Project Structure
@@ -768,10 +884,10 @@ src/
     (reader)/                # 480px cozy reader shell + bottom tabbar (960px LandingPage on signed-out /)
       page.tsx               # Signed-out LandingPage / Signed-in personalized Today tab
       saints/                # Saints Library + /saints/[slug] + /prayers + /novena
-      prayers/               # Daily | Novenas | Saint Prayers + /prayers/[slug]
+      prayers/               # Daily | Novenas | Saint Prayers + /prayers/[slug] + /prayers/novenas/[slug]
       favourites/            # Saved saints
       account/               # Profile Name, Change Password, theme/scale, sign out, self-delete, admin entry
-    admin/                   # Wide 1120px CMS (>= 960px split, < 960px Edit|Preview toggle)
+    admin/                   # Wide 1120px CMS (>= 960px split, < 960px Edit|Preview toggle): saints/, prayers/, novenas/
     api/
       auth/bootstrap-admin/  # Idempotent post-auth INITIAL_ADMIN_EMAILS check
       offline-pack/          # Authenticated IndexedDB offline bundle endpoint
@@ -781,11 +897,11 @@ src/
   components/
     auth/                    # LoginForm, RegisterForm, ForgotPasswordForm, PasswordChecklist
     reader/                  # LandingPage, AccountAvatarLink, TabBar, SaintHero, PrayerReader, NovenaTracker, SignInGate, QuoteCardModal
-    admin/                   # SaintForm, FocalPointPicker, PrayerForm, MobileLivePreview
+    admin/                   # SaintForm, FocalPointPicker, PrayerForm, StandaloneNovenaForm, MobileLivePreview
     ui/                      # Buttons, Cards, Chips, Toast
   lib/
     supabase/                # client.ts, server.ts, admin.ts (service_role), middleware.ts
-    saints/                  # rotation.ts (feast/Feb29/safe date), schemas.ts (Zod), format.ts
+    saints/                  # rotation.ts, schemas.ts, standalone-novena-schemas.ts, novena-seed-data.ts, mycatholic-parser.ts, format.ts
     auth/                    # guards.ts, safe-next-path.ts, password-schemas.ts (4-rule password + Turnstile siteverify)
     offline/                 # idb.ts, purge.ts (sign-out cache/storage wipe)
 supabase/
@@ -793,7 +909,8 @@ supabase/
   migrations/                # SQL schema, triggers, RPCs, RLS, storage bucket
 scripts/
   seed-assets/               # Bundled local copies of the 5 public-domain prototype portraits
-  seed.ts                    # Prototype migration + starter daily prayers
+  seed.ts                    # Prototype migration + expanded daily prayers + curated/standalone novenas
+  import-mycatholic-saints.ts # Local liturgical-year saints importer CLI (with --dry-run & --from-file)
 tests/
   unit/                      # rotation, Feb 29, calendar checks, safeNextPath, rubric/title helpers
   integration/               # Supabase RLS tests against local Postgres
@@ -838,7 +955,7 @@ const SaintDraftSchema = BaseSaintSchema.extend({
 
 const SaintPublishSchema = BaseSaintSchema.extend({
   status: z.literal('published'),
-  portraitPath: z.string().regex(/^[0-9a-f-]{36}\.jpg$/),
+  portraitPath: z.string().regex(/^[0-9a-f-]{36}\.jpg$/).nullable().optional(),
   background: z.string().trim().min(20),
   life: z.array(z.string().trim().min(1)).min(1),
 });
@@ -891,9 +1008,9 @@ export async function saveSaintAction(rawInput: unknown) {
 
 | Level | Framework & Location | Focus & Target |
 | --- | --- | --- |
-| **Unit** | Vitest (`tests/unit/`) | Feast/rotation determinism (`0` saints, `Feb 29` in leap/non-leap years, invalid `?date=`), `daysUntilFeast`, `safeNextPath` (`/\evil.com` block), `Draft` vs `Publish` Zod schemas, honorific stripping, `(parenthetical)` rubric parsing, luminance tint clamping (`>= 90%` coverage on `src/lib/`). |
-| **Integration (RLS)** | Vitest + Local Supabase (`tests/integration/`) | Verify `anon` cannot read `saints` / `daily_prayers` / `.list()` `saint-portraits`; verify `guard_profile_update()` rejects non-service `role` escalation while permitting `service_role`; verify `user_favourites` / `user_novena_progress` block draft UUIDs and isolate private intentions; verify `get_saint_og_preview` skips drafts; verify `admin_save_saint` atomicity and published slug lock. |
-| **End-to-End** | Playwright (`e2e/`) | Unauthenticated `/` Landing Page + `/saints/francis` & `/prayers/the-angelus` HTTP `200`, valid `< 200 KB` JPEG OG metadata, and Preview Gate with zero story leak; 3-step `/register` (Name/Email -> Mailpit 6-digit code -> 4-rule Password) + personalized `"Good morning, [FirstName]"` greeting; existence-aware `/login` (unregistered email hint -> `/register?email=`, wrong password error, valid password sign-in); 3-step `/forgot-password` 6-digit reset; `/account` Name edit + Change Password; 4-tab navigation + patronage/feast search; `5+4` novena `>= 44px` buttons + `Reset days` preserving intention; Sign Out clears `CacheStorage`/`IndexedDB` offline data; `/admin` Draft -> Live Preview -> Publish on both desktop and mobile viewports. |
+| **Unit** | Vitest (`tests/unit/`) | Feast/rotation determinism (`0` saints, `Feb 29` in leap/non-leap years, invalid `?date=`), `daysUntilFeast`, `safeNextPath` (`/\evil.com` block), `Draft` vs `Publish` Zod schemas (including optional-portrait publish & standalone novena schemas), `mycatholic-parser` extraction & canonical slug preservation, Saints Library pagination/chip capping, standalone novena tracker & offline queue helpers, honorific stripping, `(parenthetical)` rubric parsing, luminance tint clamping (`>= 90%` coverage on `src/lib/`). |
+| **Integration (RLS)** | Vitest + Local Supabase (`tests/integration/`) | Verify `anon` cannot read `saints` / `daily_prayers` / `standalone_novenas` / `.list()` `saint-portraits`; verify `guard_profile_update()` rejects non-service `role`/`password_configured` escalation while permitting `service_role`; verify `user_favourites` / `user_novena_progress` / `user_standalone_novena_progress` block draft UUIDs and isolate private intentions; verify `get_saint_og_preview` & `get_standalone_novena_og_preview` skip drafts; verify `admin_save_saint` atomicity and published slug lock. |
+| **End-to-End** | Playwright (`e2e/`) | Unauthenticated `/` Landing Page + `/saints/francis`, `/prayers/the-angelus`, and `/prayers/novenas/[slug]` HTTP `200`, valid `< 200 KB` JPEG OG metadata, and Preview Gate with zero story/prayer leak; 3-step `/register` (Name/Email -> Mailpit 6-digit code -> 4-rule Password) + personalized `"Good morning, [FirstName]"` greeting; existence-aware `/login` (unregistered email hint -> `/register?email=`, wrong password error, valid password sign-in); 3-step `/forgot-password` 6-digit reset; `/account` Name edit + Change Password; 4-tab navigation + patronage/feast search; `5+4` novena `>= 44px` buttons + `Reset days` preserving intention (saint + standalone novenas); Sign Out clears `CacheStorage`/`IndexedDB` offline data; `/admin` Draft -> Live Preview -> Publish on both desktop and mobile viewports (saints, daily prayers, and `/admin/novenas`). |
 
 ### Boundaries
 
@@ -916,12 +1033,13 @@ export async function saveSaintAction(rawInput: unknown) {
 
 ### Testable Success Criteria
 
-1. **Aunt's CMS flow (Desktop & Mobile):** An `admin` user logs into `/admin` on either desktop or phone/iPad, uploads an iPhone portrait (converted server-side with EXIF stripped), taps the face to set focal point, enters Name, Feast Day, and Story (leaving optional Prayers & Novena blank), saves Draft (invisible to regular users), previews live, and publishes cleanly — immediately visible on `/saints` and `/saints/[slug]`.
+1. **Aunt's CMS flow (Desktop & Mobile):** An `admin` user logs into `/admin` on either desktop or phone/iPad, uploads an optional iPhone portrait (converted server-side with EXIF stripped; or omits it to use the Marian monogram hero), taps the face to set focal point, enters Name, Feast Day, and Story (leaving optional Prayers & Novena blank), saves Draft (invisible to regular users), previews live, and publishes cleanly — immediately visible on `/saints` and `/saints/[slug]` — and can likewise create, preview, and publish standalone 9-day novenas in `/admin/novenas`.
 2. **Landing Page, Verified Registration & Personalized Auth Sync:** Signed-out `/` displays the responsive overview Landing Page with **Create Account** (`/register`) and **Sign In** (`/login`) CTAs; a new user registers via the 3-step flow (First Name, Last Name, 6-digit working-email verification, guided 4-rule Password), sees `"Good morning, [FirstName]"` and their initials badge, saves a saint, marks Day 1–3 of a novena with a private intention, changes reader scale (`A / A`), dark mode, Name, and Password on `/account`, signs out leaving zero cached offline data, and signs back in via Email + Password (with unregistered emails guided cleanly to `/register?email=...` and forgotten passwords recoverable via in-screen 6-digit code).
-3. **Discovery & Daily Prayers:** Searching `"lost"` or `"19 March"` in Saints Library surfaces the right saint; `Today` renders local-time Morning/Evening/Devotion shortcut and active novena status; `Prayers` segments cleanly across `Daily`, `Novenas`, and `Saint Prayers`.
+3. **Discovery & Daily Prayers:** Searching `"lost"` or `"19 March"` in Saints Library surfaces the right saint across a 365-day paginated catalog with capped patronage chips; `Today` renders local-time Morning/Evening/Devotion shortcut and unified active novena status; `Prayers` segments cleanly across ~24 `Daily` prayers, `Novenas` (Active + General Devotion + Saint Novenas), and `Saint Prayers`.
 4. **WhatsApp Sharing & Quote Cards:** Unauthenticated requests to `/saints/francis` return HTTP `200` with valid `< 200 KB` JPEG `og:image` (`/api/og/saint/francis`), `og:description`, and the Sign-In Gate with zero story leak; authenticated `/api/og/saint/francis?format=card` returns a `1080x1350` PNG Quote Card when a quote exists.
 5. **Accessibility & Mobile Ergonomics:** All light/dark text achieves `>= 4.5:1` contrast (`>= 3:1` for large display and non-text indicators like `.progress`), interactive controls including the `5+4` novena day circles meet `>= 44×44px` tap targets, and both reader text and saint biographies scale with `--reader-scale`.
-6. **Performance & Offline Church Reading:** Mobile 4G Lighthouse check meets `LCP < 2.5s` and `CLS < 0.1` without UTC hydration shift; signed-in offline mode renders cached saints, prayers, bundled `EB Garamond`, and `<uuid>.jpg` portraits, queues offline novena/favourite toggles, and purges completely upon Sign Out.
+6. **Performance & Offline Church Reading:** Mobile 4G Lighthouse check meets `LCP < 2.5s` and `CLS < 0.1` without UTC hydration shift; signed-in offline mode renders cached saints, prayers, standalone/saint novenas, bundled `EB Garamond`, and `<uuid>.jpg` portraits, queues offline novena/favourite toggles, and purges completely upon Sign Out.
+7. **Full Liturgical-Year Catalog & Standalone Novenas:** `npm run import:saints -- --dry-run --limit=5` (and `--from-file=<json>`) cleanly parses liturgical-year saints preserving canonical slugs (`joseph`, `anthony`, `padre-pio`, `therese`, `francis`), normalizes available portraits via `sharp` (falling back to Marian monograms when absent), merges curated prayers/novenas without wiping user progress, and unauthenticated `/prayers/novenas/[slug]` returns HTTP `200` OG metadata + Preview Gate while signed-in readers track 9-day standalone novena progress across Today, Prayers, and Offline sync.
 
 ### Resolved Pre-Build Decisions
 
