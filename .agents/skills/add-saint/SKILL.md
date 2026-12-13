@@ -15,6 +15,8 @@ description: >-
 
 # Add Saint to SAINTLY (`/add-saint`)
 
+> **STATUS: ON HOLD / IGNORED BY ALL AGENTS** — Do **not** invoke `/add-saint`, update `tasks/saints-calendar.md`, or run `upsert:saint` / `sync:calendar` until the user explicitly requests reworking this skill and calendar workflow.
+
 Use this skill to populate SAINTLY's liturgical calendar accurately — either from user-pasted text or from verified primary Catholic websites — with **zero guessing, zero AI-written stories, zero anti-bot bypassing**, automatic `imports/portraits/` attachment, and automatic `tasks/saints-calendar.md` tracking.
 
 ---

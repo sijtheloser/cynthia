@@ -6,6 +6,7 @@
 - **Technical Spec:** `docs/spec/saintly-v1.md` — authoritative design tokens, routes, PostgreSQL schema/RLS, PWA rules, and security invariants.
 - **Execution Tracking:** `tasks/plan.md` and `tasks/todo.md` — ordered milestones, vertical slices, and checkpoints.
 - **Session Handoff:** `handoff.md` — live session-continuity brief recording required pre-reading, current git/review state, and exact next work so a fresh agent session can resume seamlessly after a break.
+- **Paused / Ignored Workflows:** `.agents/skills/add-saint/SKILL.md` and `tasks/saints-calendar.md` are **on hold** until reworked — all agents must ignore them unless explicitly instructed otherwise.
 - **Archived Prototype:** `prototype/` — read-only reference for copy, tone, and seed content; never modify files inside `prototype/`.
 
 **Context discipline:** When starting or resuming via `handoff.md`, read `AGENTS.md`, `tasks/plan.md`, and `tasks/todo.md` first, then load only the specific section(s) of `docs/spec/saintly-v1.md` and the 1–3 existing pattern files in `src/` listed for the active task. If code and spec ever conflict, stop and surface the conflict to the user rather than guessing.

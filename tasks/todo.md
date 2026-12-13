@@ -560,3 +560,137 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 - [x] All 28 tasks (Milestones 1–7) and all 7 Success Criteria in `docs/spec/saintly-v1.md` verified and passing
 - [x] Full unit, contrast, RLS integration, Playwright E2E, importer dry-run, and production build green
 - [x] Ready for user review, commit, and Stage 2 launch
+
+---
+
+## Milestone 8: System Design & Performance Optimization (`perf/system-design`)
+
+### Task 29: Production Baseline Measurement, Region Alignment Check & Side-by-Side Worktree Setup (Phase 0)
+**Description:** Establish a clean, reproducible production baseline on `main` (and `perf/system-design` before edits) using `npm run build && npm run start` (and an optional `git worktree` on port `3000` vs `3001` for side-by-side comparison). Measure TTFB, per-route Auth/DB query counts, serialized RSC payload sizes, font/image transfer sizes, and Core Web Vitals (`LCP`, `INP`, `CLS`) across `/`, `/saints`, `/prayers`, `/saints/joseph`, and `/favourites`. Explicitly inspect and record **Vercel Function Region vs. Supabase Database Region** co-location (`sin1` ↔ `ap-southeast-1`, etc.) to rule out cross-region network RTT.
+**Acceptance criteria:**
+- [ ] Baseline metrics (TTFB, Auth/DB call count per route, RSC payload bytes, precached font bytes, image bytes, Core Web Vitals) and Vercel ↔ Supabase region alignment are recorded in a reproducible report.
+- [ ] `main` remains untouched; `perf/system-design` is verified as the active work branch.
+**Verification:**
+- [ ] `npm run build` succeeds and baseline measurements are captured against `next start`.
+**Dependencies:** Checkpoint 7
+**Files likely touched:**
+- None (measurement, region verification & worktree setup only; optional scratch log in session scratch dir).
+**Estimated scope:** Small
+
+### Task 30: Per-Request Auth/Profile `cache()` Deduplication, Middleware Narrowing, List `prefetch={false}` & Query Diet (Phase 1)
+**Description:** Wrap `createServerSupabaseClient()`, `getCurrentUser()`, and a unified `getCurrentUserProfile()` in React `cache()` (`src/lib/supabase/server.ts`, `src/lib/auth/guards.ts`, `src/lib/saints/queries.ts`) so `ReaderLayout`, `AdminLayout`, and page components share 1 Auth verification and 1 `profiles` query within a server render. Narrow `src/middleware.ts` matcher to skip `/api/og/**` and `/offline`. Set `prefetch={false}` on high-cardinality list `<Link>` items (`SaintsLibraryClient.tsx`, `PrayersHubClient.tsx`, `FavouriteButton.tsx`, `AdminSaintsListClient.tsx`, and Today's upcoming feasts list in `page.tsx`) while keeping default prefetching on `TabBar` tabs and Today's hero card. Trim list-query payloads: omit full `background` prose from `loadTodayScreenData` and `loadSaintsLibraryData` (using a concise excerpt/teaser), eliminate duplicated 11-column saint joins inside `loadPrayersHubData` (joining via a single saints map and paginating `saint_prayers` past 1,000 rows), and skip `todaySaint` lookup on `/favourites` when the user has saved saints.
+**Acceptance criteria:**
+- [ ] Per-request `getUser()` and `profiles` calls drop from 2–4 down to 1 within SSR page renders, and high-cardinality list cards do not fire viewport prefetch Auth storms.
+- [ ] List endpoints (`/`, `/saints`, `/prayers`, `/favourites`) no longer fetch full `background` essays or duplicate saint columns across `saint_prayers` rows, while preserving identical UI output and `saints!inner` / `.eq('status', 'published')` invariants.
+**Verification:**
+- [ ] `npm run lint && npm run typecheck && npm test && npm run build`
+**Dependencies:** Task 29
+**Files likely touched:**
+- `src/lib/supabase/server.ts`
+- `src/lib/auth/guards.ts`
+- `src/middleware.ts`
+- `src/app/(reader)/layout.tsx`
+- `src/app/(reader)/page.tsx`
+- `src/app/admin/layout.tsx`
+- `src/lib/saints/queries.ts`
+- `src/lib/saints/prayer-queries.ts`
+- `src/lib/saints/novena-queries.ts`
+- `src/components/reader/SaintsLibraryClient.tsx`
+- `src/components/reader/PrayersHubClient.tsx`
+- `src/components/reader/FavouriteButton.tsx`
+- `src/components/admin/AdminSaintsListClient.tsx`
+**Estimated scope:** Medium
+
+### Task 31: Two-Tier Shared Catalog Cache (< 2 MB Lean Indexes + Per-Slug Keys via `unstable_cache`/`revalidateTag`) & Additive DB Migration (Phase 2)
+**Description:** Separate shared published-only catalog reads (`saints`, `daily_prayers`, `saint_prayers`, `saint_novenas`, `standalone_novenas`) into a tagged server cache layer (`src/lib/saints/catalog-cache.ts` using `unstable_cache` + `revalidateTag` with a bounded `300s` TTL). To stay safely under Next.js's 2 MB Data Cache ceiling at 365+ saints, split cached keys strictly into **lean index keys** (`catalog:saints-index`, `catalog:daily-prayers-index`, `catalog:saint-prayers-index`, `catalog:saint-novenas-index`, `catalog:standalone-novenas-index` — metadata/excerpts only, zero full prose/prayer arrays/novena JSONB) and **per-slug detail keys** (`catalog:saint:<slug>`, `catalog:daily-prayer:<slug>`, `catalog:saint-prayer:<saintSlug>:<prayerSlug>`, `catalog:saint-novena:<slug>`, `catalog:standalone-novena:<slug>`). Invoke catalog cache helpers strictly *after* `getCurrentUser()` succeeds on authenticated routes using `createAdminSupabaseClient()` with hardcoded `.eq('status', 'published')` (falling back cleanly to the caller's `supabase` client when `SUPABASE_SERVICE_ROLE_KEY` is absent in unit tests), while keeping all user-specific tables (`profiles`, `user_favourites`, `user_novena_progress`, `user_standalone_novena_progress`) per-request and RLS-enforced. Wire `revalidateTag` into all `/admin` write actions. Add an additive SQL migration (`supabase/migrations/`) creating `saints_portrait_path_idx`, `saints_updated_at_idx`, `saints.portrait_has_thumb boolean not null default false`, and read-only `public.get_catalog_version()` RPC, and update `src/lib/supabase/database.types.ts` + RLS integration tests.
+**Acceptance criteria:**
+- [ ] Authenticated reader requests reuse cached published catalog projections (all index entries `< 250 KB`, well below the 2 MB Data Cache ceiling) while unauthenticated Sign-In Gates still emit `X-Saintly-Auth: gate` with zero protected content leaked.
+- [ ] Admin publish/unpublish/edit/delete/reorder actions immediately invalidate affected cache tags via `revalidateTag`.
+- [ ] Additive migration applies cleanly (`npx supabase db push --local`) without breaking `main`; `npm run test:rls` passes 100%.
+**Verification:**
+- [ ] `npx supabase db push --local && npm run test:rls`
+- [ ] `npm run lint && npm run typecheck && npm test && npm run build`
+**Dependencies:** Task 30
+**Files likely touched:**
+- `supabase/migrations/*`
+- `src/lib/supabase/database.types.ts`
+- `src/lib/saints/catalog-cache.ts`
+- `src/lib/saints/queries.ts`
+- `src/lib/saints/prayer-queries.ts`
+- `src/lib/saints/novena-queries.ts`
+- `src/app/admin/saints/actions.ts`
+- `src/app/admin/prayers/actions.ts`
+- `src/app/admin/novenas/actions.ts`
+- `tests/integration/rls.test.ts`
+**Estimated scope:** Large
+
+### Task 32: Instant Navigation (`loading.tsx`, `staleTimes`), Local Story/Prayers Tab Switch & Optimistic Novena/Favourite UX (Phase 3)
+**Description:** Add lightweight `loading.tsx` skeletons under `src/app/(reader)/` (`/`, `/saints`, `/saints/[slug]`, `/prayers`, `/favourites`) so tab switches respond immediately. Enable `experimental.staleTimes.dynamic: 30` in `next.config.ts`. Switch **Story ↔ Prayers & Novenas** tabs (and the bottom `"Prayers and novenas"` CTA) inside `SaintDetailView.tsx` via local state + `window.history.replaceState` on normal clicks while keeping `<Link href>` intact for modifier-key clicks, accessibility, and direct `/saints/[slug]/prayers` SSR. Remove redundant client `router.refresh()` calls after Server Actions that already call `revalidatePath`, verify immediate `#fav-badge` synchronization in `TabBar.tsx` (via Server Action layout revalidation + optimistic badge delta if needed so `e2e/reader-and-novena.spec.ts` stays green), and make online `NovenaTracker.tsx` day toggles optimistic with rollback on error.
+**Acceptance criteria:**
+- [ ] Switching between primary tabs shows instant skeleton feedback or cached transition; toggling **Story ↔ Prayers & Novenas** on `/saints/[slug]` switches instantaneously without a full server round-trip while preserving `<Link>` semantics.
+- [ ] Toggling a favourite or novena day online updates UI and `#fav-badge` immediately without firing a duplicate `router.refresh()` waterfall, and rolls back cleanly on server error.
+**Verification:**
+- [ ] `npm run lint && npm run typecheck && npm test`
+- [ ] `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e && npm run build`
+**Dependencies:** Task 31 *(safe to parallelize with Tasks 33 & 34 if `next.config.ts` is coordinated)*
+**Files likely touched:**
+- `next.config.ts`
+- `src/app/(reader)/loading.tsx`
+- `src/app/(reader)/saints/loading.tsx`
+- `src/app/(reader)/saints/[slug]/loading.tsx`
+- `src/app/(reader)/prayers/loading.tsx`
+- `src/app/(reader)/favourites/loading.tsx`
+- `src/components/reader/SaintDetailView.tsx`
+- `src/components/reader/FavouriteButton.tsx`
+- `src/components/reader/NovenaTracker.tsx`
+- `src/components/reader/TabBar.tsx`
+**Estimated scope:** Medium
+
+### Task 33: `ETag` / Cooldown Offline Pack Sync, Prompt First-Time Readiness & Scoped Idle Warming (Phase 4)
+**Description:** Add `ETag` / `If-None-Match` (`304 Not Modified`) support to `GET /api/offline-pack` backed by `get_catalog_version()` + user progress/favourite state timestamps, and add a client-side sync cooldown (15–30 min) in `OfflineSyncProvider.tsx`. Ensure **prompt first-time offline readiness**: when IndexedDB has no cached pack yet (`!existingPack`), schedule sync promptly (capped `requestIdleCallback` timeout `<= 2000ms`), whereas repeat reloads with an existing pack defer via `requestIdleCallback` and honor the cooldown + `ETag`. Scope eager portrait warming to Today's saint + favourites (instead of 60 full-res portraits) and show `"Syncing offline changes…"` only when flushing real queued offline mutations.
+**Acceptance criteria:**
+- [ ] First-time sign-in with empty IndexedDB populates `saintly-offline` promptly so immediate offline testing (`e2e/offline-and-signout.spec.ts`) passes reliably; repeat reloads return `304` or skip within cooldown without re-downloading 60 portraits.
+- [ ] Queued offline favourite/novena mutations flush immediately on reconnect and Sign Out purges all caches, IndexedDB, and user-scoped `localStorage`.
+**Verification:**
+- [ ] `npm run lint && npm run typecheck && npm test`
+- [ ] `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e && npm run build`
+**Dependencies:** Task 31 *(safe to parallelize with Tasks 32 & 34)*
+**Files likely touched:**
+- `src/app/api/offline-pack/route.ts`
+- `src/components/reader/OfflineSyncProvider.tsx`
+- `src/lib/offline/idb.ts`
+- `tests/unit/offline-pwa.test.tsx`
+**Estimated scope:** Medium
+
+### Task 34: `latin`+`latin-ext` `.woff2` Font Subsetting, `sharp` `256px` Thumbnails (Zero-404 + Backfill/Cleanup) & Main-Thread Polish (Phase 5)
+**Description:** Replace the 5 full `@fontsource/eb-garamond` CSS imports in `src/app/layout.tsx` with `latin` + `latin-ext` `.woff2` subsets (or `next/font/google` `EB_Garamond`) to cut precached font payload by ~80%. Update `src/lib/saints/tint.ts`, `upload-portrait.ts`, `scripts/seed.ts`, and `scripts/upsert-saint.ts` to cap hero portraits at `<= 960px`, generate immutable `256px` `<uuid>-thumb.jpg` thumbnails in `saint-portraits`, and persist `saints.portrait_has_thumb = true`. Create an idempotent `scripts/backfill-thumbnails.ts` script for existing portraits and gate `SaintPortrait.tsx` list avatars on `portraitHasThumb === true` so thumbnail requests never emit speculative 404s. Update `removePortraitIfUnreferenced` (`src/app/admin/saints/actions.ts`) and `cleanupOrphanPortraitAction` (`src/app/admin/actions/upload-portrait.ts`) to delete both `<uuid>.jpg` and `<uuid>-thumb.jpg`. Pre-normalize search strings once + apply `useDeferredValue` in `SaintsLibraryClient.tsx`, `PrayersHubClient.tsx`, `AdminSaintsListClient.tsx`, and `SaintForm.tsx`; remove no-op `backdrop-blur-md` on opaque bars (`TabBar.tsx`, `PrayerReader.tsx`, `NovenaTracker.tsx`).
+**Acceptance criteria:**
+- [ ] Production build precaches only `latin`/`latin-ext` `.woff2` fonts (dramatically reduced font payload).
+- [ ] Newly uploaded, seeded, and backfilled portraits generate `<uuid>-thumb.jpg` (`256px`) alongside `<uuid>.jpg` (`<= 960px`) with `portrait_has_thumb = true`; list cards render thumbnails with **zero 404s**, and portrait replace/delete cleans up both `<uuid>.jpg` and `<uuid>-thumb.jpg`.
+- [ ] Typing in Saints/Prayers/Admin search and editing in `SaintForm` stay responsive without main-thread stalls.
+**Verification:**
+- [ ] `npm run lint && npm run typecheck && npm test`
+- [ ] `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e && npm run build`
+**Dependencies:** Task 31 *(safe to parallelize with Tasks 32 & 33)*
+**Files likely touched:**
+- `src/app/layout.tsx`
+- `src/lib/saints/tint.ts`
+- `src/app/admin/actions/upload-portrait.ts`
+- `src/app/admin/saints/actions.ts`
+- `src/components/reader/SaintPortrait.tsx`
+- `src/components/reader/SaintsLibraryClient.tsx`
+- `src/components/reader/PrayersHubClient.tsx`
+- `src/components/admin/AdminSaintsListClient.tsx`
+- `src/components/admin/SaintForm.tsx`
+- `src/components/reader/TabBar.tsx`
+- `src/components/reader/PrayerReader.tsx`
+- `src/components/reader/NovenaTracker.tsx`
+- `scripts/seed.ts`
+- `scripts/upsert-saint.ts`
+- `scripts/backfill-thumbnails.ts`
+**Estimated scope:** Large
+
+### Checkpoint 8: Performance & Side-by-Side Comparison Gate
+- [ ] Re-run production baseline measurements on `perf/system-design` and compare before/after numbers against `main`.
+- [ ] Run full verification suite: `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:rls`, `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e`, and `npm run build`.
+- [ ] User compares `main` (port `3000` / live prod) vs `perf/system-design` (port `3001` / Vercel Preview) side-by-side and explicitly approves merging to `main` before deployment.

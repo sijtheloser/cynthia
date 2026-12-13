@@ -1,5 +1,7 @@
 # SAINTLY — Liturgical Calendar Ledger (Metadata Only)
 
+> **STATUS: ON HOLD / IGNORED BY ALL AGENTS** — Do **not** read, rely on, or update this file (or run `/add-saint` / `sync:calendar`) until the user explicitly requests reworking the skill calendar workflow.
+
 > Auto-synced from Supabase by `scripts/upsert-saint.ts` (`npm run sync:calendar`).
 > Stores **metadata only** (date, saint name, slug, status, portrait/prayer/novena flags, and source URL) — never third-party biographies or prayer prose.
 > `/add-saint` and `/swarm` read this ledger first to skip dates that already exist in Supabase.
