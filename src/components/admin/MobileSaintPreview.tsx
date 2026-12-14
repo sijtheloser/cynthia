@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type CSSProperties } from 'react';
+import { memo, useState, type CSSProperties } from 'react';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
 import { formatFeastLabel, isRubricLine } from '@/lib/saints/format';
 import type { SaintNovenaInput, SaintPrayerInput } from '@/lib/saints/schemas';
@@ -58,7 +58,9 @@ function splitStoryParagraphs(raw: string): string[] {
     .filter(Boolean);
 }
 
-export function MobileSaintPreview({ saint }: MobileSaintPreviewProps) {
+export const MobileSaintPreview = memo(function MobileSaintPreview({
+  saint,
+}: MobileSaintPreviewProps) {
   const [activeScreen, setActiveScreen] = useState<PreviewScreen>('story');
   const [scaleStep, setScaleStep] = useState<number>(1);
   const [selectedDayIndex, setSelectedDayIndex] = useState<number>(0);
@@ -643,4 +645,4 @@ export function MobileSaintPreview({ saint }: MobileSaintPreviewProps) {
       </div>
     </aside>
   );
-}
+});

@@ -1,12 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useOfflineSyncContext } from '@/components/reader/OfflineSyncProvider';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
 import { enqueueOfflineMutation } from '@/lib/offline/idb';
 import { formatCountdownLabel } from '@/lib/saints/catalog-helpers';
+import { dispatchFavouriteDelta } from '@/lib/saints/favourite-events';
 import { formatFeastLabel, getSaintTeaser } from '@/lib/saints/format';
 import type { FavouriteSaintItem } from '@/lib/saints/novena-queries';
 import { toggleFavouriteAction } from '@/lib/saints/user-actions';
@@ -30,7 +30,6 @@ export function FavouriteButton({
   className = '',
   onSavedChange,
 }: FavouriteButtonProps) {
-  const router = useRouter();
   const { userId } = useOfflineSyncContext();
   const [saved, setSaved] = useState(initialSaved);
   const [pending, setPending] = useState(false);
@@ -44,8 +43,11 @@ export function FavouriteButton({
     if (pending) return;
 
     const nextSaved = !saved;
+    const optimisticDelta: 1 | -1 = nextSaved ? 1 : -1;
+    const rollbackDelta: 1 | -1 = nextSaved ? -1 : 1;
     const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
     setSaved(nextSaved);
+    dispatchFavouriteDelta(optimisticDelta);
     setOfflineMessage(null);
     setPending(true);
 
@@ -62,6 +64,7 @@ export function FavouriteButton({
         onSavedChange?.(nextSaved);
       } catch {
         setSaved(!nextSaved);
+        dispatchFavouriteDelta(rollbackDelta);
       } finally {
         setPending(false);
       }
@@ -72,12 +75,15 @@ export function FavouriteButton({
       const result = await toggleFavouriteAction({ saintId, saintSlug });
       if (!result.ok) {
         setSaved(!nextSaved);
+        dispatchFavouriteDelta(rollbackDelta);
         return;
       }
 
       setSaved(result.saved);
+      if (result.saved !== nextSaved) {
+        dispatchFavouriteDelta(rollbackDelta);
+      }
       onSavedChange?.(result.saved);
-      router.refresh();
     } catch (error) {
       if (
         userId &&
@@ -100,6 +106,7 @@ export function FavouriteButton({
         }
       }
       setSaved(!nextSaved);
+      dispatchFavouriteDelta(rollbackDelta);
     } finally {
       setPending(false);
     }
@@ -227,6 +234,8 @@ export function FavouriteSaintCard({ item }: FavouriteSaintCardProps) {
             portraitPosY={saint.portrait_pos_y}
             tintPrimary={saint.tint_primary}
             tintSecondary={saint.tint_secondary}
+            size="thumb"
+            portraitHasThumb={saint.portrait_has_thumb === true}
             className="h-16 w-16 shrink-0 rounded-2xl"
             monogramClassName="text-2xl"
           />

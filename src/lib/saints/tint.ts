@@ -2,6 +2,8 @@ import sharp from 'sharp';
 
 export const MAX_PORTRAIT_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const MAX_PORTRAIT_BUCKET_BYTES = 5 * 1024 * 1024;
+export const MAX_PORTRAIT_HERO_PX = 960;
+export const MAX_PORTRAIT_THUMB_PX = 256;
 export const PORTRAIT_PATH_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/i;
 
@@ -249,6 +251,7 @@ export async function extractDarkClampedTintsFromImage(
 
 export interface NormalizedPortraitResult {
   jpegBuffer: Buffer;
+  thumbBuffer: Buffer;
   width: number;
   height: number;
   tintPrimary: string;
@@ -256,15 +259,43 @@ export interface NormalizedPortraitResult {
 }
 
 /**
- * Strips EXIF/GPS/XMP metadata, auto-orients, constrains dimensions to <= 1600px,
- * encodes baseline JPEG within the 5 MB bucket limit, and extracts dark-clamped tints.
+ * Generates an immutable <= 256px baseline JPEG thumbnail preserving aspect ratio
+ * (`fit: 'inside'`) so CSS `object-position` focal points remain accurate.
+ */
+export async function generatePortraitThumbnailBuffer(inputBuffer: Buffer): Promise<Buffer> {
+  return sharp(inputBuffer, { limitInputPixels: 100_000_000 })
+    .rotate()
+    .resize({
+      width: MAX_PORTRAIT_THUMB_PX,
+      height: MAX_PORTRAIT_THUMB_PX,
+      fit: 'inside',
+      withoutEnlargement: true,
+    })
+    .flatten({ background: { r: 255, g: 255, b: 255 } })
+    .jpeg({
+      quality: 78,
+      progressive: false,
+      optimiseCoding: true,
+    })
+    .toBuffer();
+}
+
+/**
+ * Strips EXIF/GPS/XMP metadata, auto-orients, constrains hero dimensions to <= 960px
+ * and thumbnail dimensions to <= 256px, encodes baseline JPEGs within the 5 MB bucket
+ * limit, and extracts dark-clamped tints.
  */
 export async function normalizePortraitBuffer(
   inputBuffer: Buffer,
 ): Promise<NormalizedPortraitResult> {
   const basePipeline = sharp(inputBuffer, { limitInputPixels: 100_000_000 })
     .rotate()
-    .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+    .resize({
+      width: MAX_PORTRAIT_HERO_PX,
+      height: MAX_PORTRAIT_HERO_PX,
+      fit: 'inside',
+      withoutEnlargement: true,
+    })
     .flatten({ background: { r: 255, g: 255, b: 255 } });
 
   let jpegBuffer: Buffer | null = null;
@@ -291,15 +322,19 @@ export async function normalizePortraitBuffer(
     throw new Error('Normalized portrait exceeds the 5 MB storage limit.');
   }
 
-  const metadata = await sharp(jpegBuffer).metadata();
+  const [metadata, { tintPrimary, tintSecondary }, thumbBuffer] = await Promise.all([
+    sharp(jpegBuffer).metadata(),
+    extractDarkClampedTintsFromImage(jpegBuffer),
+    generatePortraitThumbnailBuffer(jpegBuffer),
+  ]);
+
   if (!metadata.width || !metadata.height) {
     throw new Error('Could not determine normalized portrait dimensions.');
   }
 
-  const { tintPrimary, tintSecondary } = await extractDarkClampedTintsFromImage(jpegBuffer);
-
   return {
     jpegBuffer,
+    thumbBuffer,
     width: metadata.width,
     height: metadata.height,
     tintPrimary,

@@ -8,7 +8,11 @@ import manifest from '@/app/manifest';
 import { FavouriteButton } from '@/components/reader/FavouriteButton';
 import { NovenaTracker } from '@/components/reader/NovenaTracker';
 import { OfflineFallbackClient } from '@/components/reader/OfflineFallbackClient';
-import { OfflineSyncProvider } from '@/components/reader/OfflineSyncProvider';
+import {
+  FIRST_SYNC_IDLE_TIMEOUT_MS,
+  OFFLINE_PACK_SYNC_COOLDOWN_MS,
+  OfflineSyncProvider,
+} from '@/components/reader/OfflineSyncProvider';
 import { SaintDetailView } from '@/components/reader/SaintDetailView';
 import {
   enqueueOfflineMutation,
@@ -16,8 +20,10 @@ import {
   readOfflinePack,
   removeQueuedMutation,
   saveOfflinePack,
+  updateOfflinePackSyncMeta,
   type OfflinePackPayload,
 } from '@/lib/offline/idb';
+import { resolveLocalCalendarParts, selectSaintOfTheDay } from '@/lib/saints/rotation';
 import { ACTIVE_USER_STORAGE_KEY, getReaderStepStorageKey, purgeClientSessionData } from '@/lib/offline/purge';
 import {
   HTML_CACHE_NAME,
@@ -656,7 +662,7 @@ describe('GET /api/offline-pack', () => {
     });
 
     const { GET } = await import('@/app/api/offline-pack/route');
-    const response = await GET();
+    const response = await GET(new Request('https://saintly.app/api/offline-pack'));
     const body = await response.json();
 
     expect(response.status).toBe(401);
@@ -795,7 +801,7 @@ describe('GET /api/offline-pack', () => {
     });
 
     const { GET } = await import('@/app/api/offline-pack/route');
-    const response = await GET();
+    const response = await GET(new Request('https://saintly.app/api/offline-pack'));
     const body = (await response.json()) as OfflinePackPayload;
 
     expect(response.status).toBe(200);
@@ -910,7 +916,7 @@ describe('GET /api/offline-pack', () => {
     });
 
     const { GET } = await import('@/app/api/offline-pack/route');
-    const response = await GET();
+    const response = await GET(new Request('https://saintly.app/api/offline-pack'));
     const body = (await response.json()) as OfflinePackPayload;
 
     expect(response.status).toBe(200);
@@ -919,6 +925,290 @@ describe('GET /api/offline-pack', () => {
       [1000, 1999],
     ]);
     expect(body.saintPrayers).toHaveLength(totalSaintPrayers);
+  });
+
+  it('emits deterministic ETag, returns 304 without querying catalog tables on If-None-Match match, and changes ETag on catalog or user-state updates', async () => {
+    const pack = createPackFixture();
+    let catalogVersionRow = {
+      saints_count: 1,
+      saints_max_updated_at: '2026-03-19T08:00:00Z',
+      daily_prayers_count: 1,
+      daily_prayers_max_updated_at: '2026-03-19T08:00:00Z',
+      saint_prayers_count: 1,
+      saint_prayers_max_updated_at: '2026-03-19T08:00:00Z',
+      saint_novenas_count: 1,
+      saint_novenas_max_updated_at: '2026-03-19T08:00:00Z',
+      standalone_novenas_count: 1,
+      standalone_novenas_max_updated_at: '2026-03-19T08:00:00Z',
+      latest_updated_at: '2026-03-19T08:00:00Z',
+    };
+    let favRows = [{ saint_id: SAINT_ID }];
+    let novenaProgressRows = pack.novenaProgress;
+    let standaloneProgressRows = pack.standaloneNovenaProgress;
+    const queriedTables: string[] = [];
+
+    const mockSupabase = {
+      rpc: vi.fn(async (fnName: string) => {
+        expect(fnName).toBe('get_catalog_version');
+        return { data: [catalogVersionRow], error: null };
+      }),
+      from: vi.fn((table: string) => {
+        queriedTables.push(table);
+        if (table === 'saints') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  order: vi.fn().mockReturnValue({
+                    order: vi.fn().mockResolvedValue({ data: pack.saints, error: null }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'daily_prayers') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  order: vi.fn().mockResolvedValue({ data: pack.dailyPrayers, error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'saint_prayers') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  order: vi.fn().mockReturnValue({
+                    order: vi.fn().mockReturnValue({
+                      range: vi.fn().mockResolvedValue({ data: pack.saintPrayers, error: null }),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'saint_novenas') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockResolvedValue({ data: pack.saintNovenas, error: null }),
+            }),
+          };
+        }
+        if (table === 'standalone_novenas') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  order: vi.fn().mockResolvedValue({ data: pack.standaloneNovenas, error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'user_favourites') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                eq: vi.fn().mockResolvedValue({ data: favRows, error: null }),
+              }),
+            }),
+          };
+        }
+        if (table === 'user_novena_progress') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                eq: vi.fn().mockResolvedValue({ data: novenaProgressRows, error: null }),
+              }),
+            }),
+          };
+        }
+        if (table === 'user_standalone_novena_progress') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                eq: vi.fn().mockResolvedValue({ data: standaloneProgressRows, error: null }),
+              }),
+            }),
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      }),
+    };
+
+    mockGetCurrentUser.mockResolvedValue({
+      supabase: mockSupabase,
+      user: { id: USER_A },
+    });
+
+    const { GET } = await import('@/app/api/offline-pack/route');
+    const firstResponse = await GET(new Request('https://saintly.app/api/offline-pack'));
+    expect(firstResponse.status).toBe(200);
+    const etag = firstResponse.headers.get('ETag');
+    expect(etag).toMatch(/^"[a-f0-9]+"$/);
+    expect(firstResponse.headers.get('Vary')).toBe('Cookie');
+
+    // Strong match -> 304 without querying heavy catalog tables
+    queriedTables.length = 0;
+    const hitResponse = await GET(
+      new Request('https://saintly.app/api/offline-pack', {
+        headers: { 'If-None-Match': etag ?? '' },
+      }),
+    );
+    expect(hitResponse.status).toBe(304);
+    expect(hitResponse.headers.get('ETag')).toBe(etag);
+    expect(hitResponse.headers.get('X-Saintly-Auth')).toBe('authenticated');
+    expect(hitResponse.headers.get('Vary')).toBe('Cookie');
+    expect(queriedTables).not.toContain('saints');
+    expect(queriedTables).not.toContain('daily_prayers');
+    expect(queriedTables).not.toContain('saint_prayers');
+    expect(queriedTables).not.toContain('saint_novenas');
+    expect(queriedTables).not.toContain('standalone_novenas');
+
+    // Weak + comma-separated If-None-Match also returns 304
+    const weakHit = await GET(
+      new Request('https://saintly.app/api/offline-pack', {
+        headers: { 'If-None-Match': `"stale-tag", W/${etag}` },
+      }),
+    );
+    expect(weakHit.status).toBe(304);
+
+    // Wildcard If-None-Match returns 304
+    const wildcardHit = await GET(
+      new Request('https://saintly.app/api/offline-pack', {
+        headers: { 'If-None-Match': '*' },
+      }),
+    );
+    expect(wildcardHit.status).toBe(304);
+
+    // Catalog version update changes ETag and misses -> 200
+    catalogVersionRow = {
+      ...catalogVersionRow,
+      saints_max_updated_at: '2026-03-20T09:00:00Z',
+      latest_updated_at: '2026-03-20T09:00:00Z',
+    };
+    const catalogChangedResp = await GET(
+      new Request('https://saintly.app/api/offline-pack', {
+        headers: { 'If-None-Match': etag ?? '' },
+      }),
+    );
+    expect(catalogChangedResp.status).toBe(200);
+    const etagAfterCatalog = catalogChangedResp.headers.get('ETag');
+    expect(etagAfterCatalog).not.toBe(etag);
+
+    // Favourites change updates ETag
+    favRows = [];
+    const favChangedResp = await GET(
+      new Request('https://saintly.app/api/offline-pack', {
+        headers: { 'If-None-Match': etagAfterCatalog ?? '' },
+      }),
+    );
+    expect(favChangedResp.status).toBe(200);
+    const etagAfterFav = favChangedResp.headers.get('ETag');
+    expect(etagAfterFav).not.toBe(etagAfterCatalog);
+
+    // Progress updated_at change updates ETag
+    novenaProgressRows = [
+      {
+        ...pack.novenaProgress[0],
+        updated_at: '2026-03-20T12:00:00Z',
+      },
+    ];
+    standaloneProgressRows = [
+      {
+        ...pack.standaloneNovenaProgress[0],
+        updated_at: '2026-03-20T12:05:00Z',
+      },
+    ];
+    const progressChangedResp = await GET(
+      new Request('https://saintly.app/api/offline-pack', {
+        headers: { 'If-None-Match': etagAfterFav ?? '' },
+      }),
+    );
+    expect(progressChangedResp.status).toBe(200);
+    expect(progressChangedResp.headers.get('ETag')).not.toBe(etagAfterFav);
+  });
+
+  it('falls back cleanly to 200 with ETag if get_catalog_version RPC fails', async () => {
+    const pack = createPackFixture();
+    const mockSupabase = {
+      rpc: vi.fn().mockResolvedValue({ data: null, error: { code: '42883' } }),
+      from: vi.fn((table: string) => {
+        if (table === 'saints') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  order: vi.fn().mockReturnValue({
+                    order: vi.fn().mockResolvedValue({ data: pack.saints, error: null }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'daily_prayers' || table === 'standalone_novenas') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  order: vi.fn().mockResolvedValue({ data: [], error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'saint_prayers') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  order: vi.fn().mockReturnValue({
+                    order: vi.fn().mockReturnValue({
+                      range: vi.fn().mockResolvedValue({ data: [], error: null }),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'saint_novenas') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+            }),
+          };
+        }
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+            }),
+          }),
+        };
+      }),
+    };
+
+    mockGetCurrentUser.mockResolvedValue({
+      supabase: mockSupabase,
+      user: { id: USER_A },
+    });
+
+    const { GET } = await import('@/app/api/offline-pack/route');
+    const response = await GET(
+      new Request('https://saintly.app/api/offline-pack', {
+        headers: { 'If-None-Match': '"anything"' },
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('ETag')).toMatch(/^"[a-f0-9]+"$/);
   });
 });
 
@@ -932,17 +1222,18 @@ describe('IndexedDB Offline Pack, Coalescing Queue, Sync & Purge', () => {
     authChangeCallbacks = [];
     idbFactory = createInMemoryIndexedDb();
     storageMock = createStorageMock();
-    cacheDeleteSpy = vi.fn().mockResolvedValue(true);
+    const cacheNames = new Set([
+      'saintly-pages-html',
+      'saintly-pages-rsc',
+      'serwist-precache-v1',
+    ]);
+    cacheDeleteSpy = vi.fn(async (name: string) => cacheNames.delete(name));
     swPostMessageSpy = vi.fn();
 
     vi.stubGlobal('indexedDB', idbFactory);
     vi.stubGlobal('localStorage', storageMock.api);
     vi.stubGlobal('caches', {
-      keys: vi.fn().mockResolvedValue([
-        'saintly-pages-html',
-        'saintly-pages-rsc',
-        'serwist-precache-v1',
-      ]),
+      keys: vi.fn(async () => Array.from(cacheNames)),
       delete: cacheDeleteSpy,
     });
     Object.defineProperty(window.navigator, 'serviceWorker', {
@@ -978,8 +1269,11 @@ describe('IndexedDB Offline Pack, Coalescing Queue, Sync & Purge', () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     setNavigatorOnline(true);
+    Reflect.deleteProperty(window, 'requestIdleCallback');
+    Reflect.deleteProperty(window, 'cancelIdleCallback');
   });
 
   it('stores offline pack, coalesces duplicate favourite/novena toggles, patches pack optimistically, and closes DB handles', async () => {
@@ -1388,5 +1682,319 @@ describe('IndexedDB Offline Pack, Coalescing Queue, Sync & Purge', () => {
     });
     expect(removeRes).toEqual({ ok: true, saved: false });
     expect(deleteSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('updateOfflinePackSyncMeta updates etag and lastCheckedAt without altering catalog arrays', async () => {
+    const pack = createPackFixture(USER_A);
+    await saveOfflinePack(pack);
+
+    await updateOfflinePackSyncMeta({
+      etag: '"etag-updated-1"',
+      lastCheckedAt: 1700000000000,
+    });
+
+    const updated = await readOfflinePack();
+    expect(updated?.etag).toBe('"etag-updated-1"');
+    expect(updated?.lastCheckedAt).toBe(1700000000000);
+    expect(updated?.saints).toHaveLength(1);
+    expect(updated?.saints[0]?.slug).toBe('joseph');
+    expect(updated?.dailyPrayers).toHaveLength(1);
+    expect(updated?.favouriteSaintIds).toEqual([]);
+  });
+
+  it('runs prompt initial sync on empty IDB using FIRST_SYNC_IDLE_TIMEOUT_MS and hides "Syncing offline changes…" during background pack download', async () => {
+    let resolvePackFetch: ((resp: Response) => void) | undefined;
+    const fetchMock = vi.fn().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolvePackFetch = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const idleCalls: Array<number | undefined> = [];
+    const requestIdleMock = vi.fn((cb: IdleRequestCallback, opts?: IdleRequestOptions) => {
+      idleCalls.push(opts?.timeout);
+      queueMicrotask(() => cb({ didTimeout: false, timeRemaining: () => 50 }));
+      return 1;
+    });
+    const cancelIdleMock = vi.fn();
+    Object.defineProperty(window, 'requestIdleCallback', {
+      configurable: true,
+      value: requestIdleMock,
+    });
+    Object.defineProperty(window, 'cancelIdleCallback', {
+      configurable: true,
+      value: cancelIdleMock,
+    });
+
+    render(
+      <OfflineSyncProvider userId={USER_A}>
+        <div>Empty IDB test</div>
+      </OfflineSyncProvider>,
+    );
+
+    await waitFor(() => {
+      expect(requestIdleMock).toHaveBeenCalledTimes(1);
+      expect(idleCalls[0]).toBe(FIRST_SYNC_IDLE_TIMEOUT_MS);
+      expect(FIRST_SYNC_IDLE_TIMEOUT_MS).toBeLessThanOrEqual(2000);
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/offline-pack',
+        expect.objectContaining({
+          credentials: 'same-origin',
+          cache: 'no-store',
+        }),
+      );
+    });
+
+    // Empty queue background sync must NOT display "Syncing offline changes…"
+    expect(screen.queryByText('Syncing offline changes…')).not.toBeInTheDocument();
+
+    resolvePackFetch?.(
+      new Response(JSON.stringify(createPackFixture(USER_A)), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Saintly-Auth': 'authenticated',
+          ETag: '"initial-etag"',
+        },
+      }),
+    );
+
+    await waitFor(async () => {
+      const stored = await readOfflinePack();
+      expect(stored?.userId).toBe(USER_A);
+      expect(stored?.etag).toBe('"initial-etag"');
+      expect(typeof stored?.lastCheckedAt).toBe('number');
+    });
+  });
+
+  it('skips /api/offline-pack inside cooldown and sends If-None-Match + updates meta on 304 after cooldown without re-warming portraits', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://example.supabase.co');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const freshPack: OfflinePackPayload = {
+      ...createPackFixture(USER_A),
+      etag: '"fresh-etag"',
+      lastCheckedAt: Date.now() - 60_000,
+    };
+    await saveOfflinePack(freshPack);
+    storageMock.store.set(ACTIVE_USER_STORAGE_KEY, USER_A);
+
+    const { unmount } = render(
+      <OfflineSyncProvider userId={USER_A}>
+        <div>Cooldown active</div>
+      </OfflineSyncProvider>,
+    );
+
+    // Wait enough ticks for reconciliation to finish; fetch must not be called inside cooldown
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(fetchMock).not.toHaveBeenCalled();
+    unmount();
+
+    // Now simulate expired cooldown
+    const staleTimestamp = Date.now() - OFFLINE_PACK_SYNC_COOLDOWN_MS - 10_000;
+    await saveOfflinePack({
+      ...createPackFixture(USER_A),
+      etag: '"stale-etag"',
+      lastCheckedAt: staleTimestamp,
+    });
+    expect((await readOfflinePack())?.etag).toBe('"stale-etag"');
+
+    const requestIdleMock = vi.fn((cb: IdleRequestCallback) => {
+      queueMicrotask(() => cb({ didTimeout: false, timeRemaining: () => 50 }));
+      return 7;
+    });
+    Object.defineProperty(window, 'requestIdleCallback', {
+      configurable: true,
+      value: requestIdleMock,
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(null, {
+        status: 304,
+        headers: {
+          'X-Saintly-Auth': 'authenticated',
+          ETag: '"refreshed-etag"',
+        },
+      }),
+    );
+
+    render(
+      <OfflineSyncProvider userId={USER_A}>
+        <div>Cooldown expired</div>
+      </OfflineSyncProvider>,
+    );
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/offline-pack',
+        expect.objectContaining({
+          headers: expect.objectContaining({ 'If-None-Match': '"stale-etag"' }),
+        }),
+      );
+    });
+
+    await waitFor(async () => {
+      const updated = await readOfflinePack();
+      expect(updated).not.toBeNull();
+      expect(updated?.etag).toBe('"refreshed-etag"');
+      expect((updated?.lastCheckedAt ?? 0) > staleTimestamp).toBe(true);
+    });
+
+    // 304 must NOT re-warm core routes or portraits
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('warms only Today saint + favourite portraits on 200 and cancels pending idle sync on unmount or SIGNED_OUT', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://example.supabase.co');
+
+    const baseSaint = createPackFixture(USER_A).saints[0];
+    const otherSaints = [
+      { ...baseSaint, id: 's-1', slug: 'alpha', feast_month: 1, feast_day: 2, portrait_path: 'alpha.jpg' },
+      { ...baseSaint, id: 's-2', slug: 'beta', feast_month: 4, feast_day: 15, portrait_path: 'beta.jpg' },
+      { ...baseSaint, id: 's-3', slug: 'gamma', feast_month: 7, feast_day: 22, portrait_path: 'gamma.jpg' },
+      { ...baseSaint, id: 's-4', slug: 'delta', feast_month: 10, feast_day: 9, portrait_path: 'delta.jpg' },
+    ];
+    const localNow = resolveLocalCalendarParts(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const todaySelection = selectSaintOfTheDay(otherSaints, {
+      year: localNow.year,
+      month: localNow.month,
+      day: localNow.day,
+    });
+    const todaySaint = todaySelection!.saint;
+    const favSaint = otherSaints.find((s) => s.id !== todaySaint.id)!;
+    const nonWarmedSaints = otherSaints.filter(
+      (s) => s.id !== todaySaint.id && s.id !== favSaint.id,
+    );
+
+    const pack: OfflinePackPayload = {
+      ...createPackFixture(USER_A),
+      saints: otherSaints,
+      favouriteSaintIds: [favSaint.id],
+    };
+
+    const fetchedUrls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        fetchedUrls.push(url);
+        if (url === '/api/offline-pack') {
+          return new Response(JSON.stringify(pack), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Saintly-Auth': 'authenticated',
+              ETag: '"scoped-warm-etag"',
+            },
+          });
+        }
+        return new Response('ok', { status: 200 });
+      }),
+    );
+
+    const { unmount } = render(
+      <OfflineSyncProvider userId={USER_A}>
+        <div>Scoped warm</div>
+      </OfflineSyncProvider>,
+    );
+
+    await waitFor(() => {
+      expect(fetchedUrls).toContain(
+        `https://example.supabase.co/storage/v1/object/public/saint-portraits/${todaySaint.portrait_path}`,
+      );
+      expect(fetchedUrls).toContain(
+        `https://example.supabase.co/storage/v1/object/public/saint-portraits/${favSaint.portrait_path}`,
+      );
+    });
+
+    expect(fetchedUrls).toContain('/');
+    expect(fetchedUrls).toContain('/saints');
+    expect(fetchedUrls).toContain('/prayers');
+    expect(fetchedUrls).toContain('/favourites');
+    for (const skipped of nonWarmedSaints) {
+      expect(fetchedUrls).not.toContain(
+        `https://example.supabase.co/storage/v1/object/public/saint-portraits/${skipped.portrait_path}`,
+      );
+    }
+    unmount();
+
+    // Verify pending idle callback is cancelled on unmount & SIGNED_OUT
+    await purgeClientSessionData();
+    const cancelIdleMock = vi.fn();
+    const requestIdleMock = vi.fn().mockReturnValue(42);
+    Object.defineProperty(window, 'requestIdleCallback', {
+      configurable: true,
+      value: requestIdleMock,
+    });
+    Object.defineProperty(window, 'cancelIdleCallback', {
+      configurable: true,
+      value: cancelIdleMock,
+    });
+
+    const { unmount: unmountCancelled } = render(
+      <OfflineSyncProvider userId={USER_A}>
+        <div>Cancel idle</div>
+      </OfflineSyncProvider>,
+    );
+
+    await waitFor(() => {
+      expect(requestIdleMock).toHaveBeenCalledTimes(1);
+    });
+    authChangeCallbacks.forEach((cb) => cb('SIGNED_OUT', null));
+    expect(cancelIdleMock).toHaveBeenCalledWith(42);
+    unmountCancelled();
+  });
+
+  it('displays "Syncing offline changes…" only while flushing queued mutations', async () => {
+    let resolveReplay: ((val: { ok: true; saved: boolean }) => void) | undefined;
+    const slowReplay = vi.fn(
+      () =>
+        new Promise<{ ok: true; saved: boolean }>((resolve) => {
+          resolveReplay = resolve;
+        }),
+    );
+
+    await enqueueOfflineMutation({
+      userId: USER_A,
+      kind: 'favourite',
+      saintId: SAINT_ID,
+      saintSlug: 'joseph',
+      desiredSaved: true,
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify(createPackFixture(USER_A)), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Saintly-Auth': 'authenticated',
+            },
+          }),
+      ),
+    );
+
+    render(
+      <OfflineSyncProvider userId={USER_A} replayFavourite={slowReplay}>
+        <div>Queue flush banner</div>
+      </OfflineSyncProvider>,
+    );
+
+    await waitFor(() => {
+      expect(slowReplay).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Syncing offline changes…')).toBeInTheDocument();
+    });
+
+    resolveReplay?.({ ok: true, saved: true });
+
+    await waitFor(() => {
+      expect(screen.queryByText('Syncing offline changes…')).not.toBeInTheDocument();
+      expect(screen.getByText('Offline changes synced')).toBeInTheDocument();
+    });
   });
 });

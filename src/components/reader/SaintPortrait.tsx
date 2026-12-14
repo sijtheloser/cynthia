@@ -1,7 +1,12 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { getSaintMonogram } from '@/lib/saints/format';
+import { getSaintMonogram, toPortraitThumbPath } from '@/lib/saints/format';
+
+export interface GetSaintPortraitUrlOptions {
+  size?: 'hero' | 'thumb';
+  portraitHasThumb?: boolean;
+}
 
 export interface SaintPortraitProps {
   name: string;
@@ -11,16 +16,29 @@ export interface SaintPortraitProps {
   portraitPosY?: number;
   tintPrimary?: string;
   tintSecondary?: string;
+  size?: 'hero' | 'thumb';
+  portraitHasThumb?: boolean;
   priority?: boolean;
   className?: string;
   monogramClassName?: string;
   children?: ReactNode;
 }
 
-export function getSaintPortraitUrl(portraitPath: string | null): string | null {
+export function getSaintPortraitUrl(
+  portraitPath: string | null,
+  options?: GetSaintPortraitUrlOptions,
+): string | null {
   const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, '');
   const cleanPath = portraitPath?.trim().replace(/^\/+/, '');
   if (!baseUrl || !cleanPath) return null;
+
+  if (options?.size === 'thumb' && options?.portraitHasThumb === true) {
+    const thumbPath = toPortraitThumbPath(cleanPath);
+    if (thumbPath) {
+      return `${baseUrl}/storage/v1/object/public/saint-portraits/${thumbPath}`;
+    }
+  }
+
   return `${baseUrl}/storage/v1/object/public/saint-portraits/${cleanPath}`;
 }
 
@@ -32,14 +50,24 @@ export function SaintPortrait({
   portraitPosY = 20,
   tintPrimary = '#0a2a59',
   tintSecondary = '#1c4478',
+  size = 'hero',
+  portraitHasThumb = false,
   priority = false,
   className = '',
   monogramClassName = 'text-5xl',
   children,
 }: SaintPortraitProps) {
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const imageUrl = getSaintPortraitUrl(portraitPath);
-  const showImage = Boolean(imageUrl && failedSrc !== imageUrl);
+  const [failedUrls, setFailedUrls] = useState<string[]>([]);
+  const fullImageUrl = getSaintPortraitUrl(portraitPath);
+  const preferredImageUrl = getSaintPortraitUrl(portraitPath, { size, portraitHasThumb });
+
+  let imageUrl: string | null = null;
+  if (preferredImageUrl && !failedUrls.includes(preferredImageUrl)) {
+    imageUrl = preferredImageUrl;
+  } else if (fullImageUrl && !failedUrls.includes(fullImageUrl)) {
+    imageUrl = fullImageUrl;
+  }
+
   const monogram = getSaintMonogram(name);
 
   return (
@@ -65,7 +93,7 @@ export function SaintPortrait({
         {monogram}
       </span>
 
-      {showImage && imageUrl ? (
+      {imageUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={imageUrl}
@@ -73,7 +101,9 @@ export function SaintPortrait({
           loading={priority ? 'eager' : 'lazy'}
           fetchPriority={priority ? 'high' : 'auto'}
           decoding="async"
-          onError={() => setFailedSrc(imageUrl)}
+          onError={() =>
+            setFailedUrls((prev) => (prev.includes(imageUrl) ? prev : [...prev, imageUrl]))
+          }
           className="absolute inset-0 h-full w-full object-cover"
           style={{ objectPosition: `${portraitPosX}% ${portraitPosY}%` }}
         />

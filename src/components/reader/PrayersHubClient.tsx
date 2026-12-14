@@ -1,10 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { AccountAvatarLink } from '@/components/reader/AccountAvatarLink';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
-import { groupAndFilterSaintPrayers } from '@/lib/saints/catalog-helpers';
+import {
+  buildSaintPrayerGroupSearchIndex,
+  filterIndexedSaintPrayerGroups,
+} from '@/lib/saints/catalog-helpers';
 import type {
   DailyPrayerCatalogItem,
   PrayersHubData,
@@ -79,12 +82,18 @@ export function PrayersHubClient({
     })).filter((section) => section.prayers.length > 0);
   }, [data.dailyPrayers]);
 
-  const filteredSaintGroups = useMemo(
-    () => groupAndFilterSaintPrayers(data.saintPrayerGroups, query),
-    [data.saintPrayerGroups, query],
+  const deferredQuery = useDeferredValue(query);
+  const indexedSaintGroups = useMemo(
+    () => buildSaintPrayerGroupSearchIndex(data.saintPrayerGroups),
+    [data.saintPrayerGroups],
   );
 
-  const isSearching = query.trim().length > 0;
+  const filteredSaintGroups = useMemo(
+    () => filterIndexedSaintPrayerGroups(indexedSaintGroups, deferredQuery),
+    [indexedSaintGroups, deferredQuery],
+  );
+
+  const isSearching = deferredQuery.trim().length > 0;
   const defaultBrowseExpanded = data.saintPrayerGroups.length <= 8;
 
   function isGroupExpanded(saintId: string): boolean {
@@ -414,6 +423,8 @@ export function PrayersHubClient({
                           portraitPosY={item.saint.portrait_pos_y}
                           tintPrimary={item.saint.tint_primary}
                           tintSecondary={item.saint.tint_secondary}
+                          size="thumb"
+                          portraitHasThumb={item.saint.portrait_has_thumb === true}
                           className="h-14 w-14 shrink-0 rounded-2xl"
                           monogramClassName="text-2xl"
                         />
@@ -576,6 +587,8 @@ export function PrayersHubClient({
                           portraitPosY={group.saint.portrait_pos_y}
                           tintPrimary={group.saint.tint_primary}
                           tintSecondary={group.saint.tint_secondary}
+                          size="thumb"
+                          portraitHasThumb={group.saint.portrait_has_thumb === true}
                           className="h-11 w-11 shrink-0 rounded-xl"
                           monogramClassName="text-xl"
                         />

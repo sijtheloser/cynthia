@@ -216,7 +216,7 @@ describe('Unauthenticated reader RSC entry pages', () => {
     const mockSupabase = {};
     mockGetCurrentUser.mockResolvedValue({ supabase: mockSupabase, user: null });
 
-    const { default: TodayPage } = await import('@/app/(reader)/page');
+    const { default: TodayPage } = await import('@/app/(reader)/(today)/page');
 
     const rootElement = await TodayPage({ searchParams: Promise.resolve({}) });
     render(rootElement);
@@ -259,7 +259,7 @@ describe('Unauthenticated reader RSC entry pages', () => {
       portrait_path: null,
     });
 
-    const { default: SaintDetailPage } = await import('@/app/(reader)/saints/[slug]/page');
+    const { default: SaintDetailPage } = await import('@/app/(reader)/saints/[slug]/(detail)/page');
     const element = await SaintDetailPage({ params: Promise.resolve({ slug: 'francis' }) });
     const { container } = render(element);
 

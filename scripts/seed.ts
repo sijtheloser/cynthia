@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import sharp from 'sharp';
 import { promoteVerifiedInitialAdmin } from '@/lib/auth/guards';
+import { toPortraitThumbPath } from '@/lib/saints/format';
 import {
   CURATED_SAINT_NOVENAS,
   CURATED_SAINT_PRAYERS,
@@ -9,6 +9,7 @@ import {
   mergeCuratedSaintPrayers,
 } from '@/lib/saints/novena-seed-data';
 import { SEED_DAILY_PRAYERS, SEED_SAINTS } from '@/lib/saints/seed-data';
+import { normalizePortraitBuffer } from '@/lib/saints/tint';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 
 function loadEnvFile(filePath: string) {
@@ -173,15 +174,13 @@ async function main() {
       throw new Error(`Missing bundled portrait asset: ${assetPath}`);
     }
 
-    const normalizedJpeg = await sharp(assetPath)
-      .rotate()
-      .resize({ width: 1200, height: 1500, fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 84, mozjpeg: true })
-      .toBuffer();
+    const assetBuffer = fs.readFileSync(assetPath);
+    const normalized = await normalizePortraitBuffer(assetBuffer);
+    const thumbPath = toPortraitThumbPath(saint.portraitPath);
 
     const { error: uploadError } = await admin.storage
       .from('saint-portraits')
-      .upload(saint.portraitPath, normalizedJpeg, {
+      .upload(saint.portraitPath, normalized.jpegBuffer, {
         contentType: 'image/jpeg',
         upsert: true,
         cacheControl: '31536000',
@@ -189,6 +188,22 @@ async function main() {
 
     if (uploadError) {
       throw new Error(`Storage upload failed for ${saint.slug}: ${uploadError.message}`);
+    }
+
+    if (thumbPath) {
+      const { error: thumbUploadError } = await admin.storage
+        .from('saint-portraits')
+        .upload(thumbPath, normalized.thumbBuffer, {
+          contentType: 'image/jpeg',
+          upsert: true,
+          cacheControl: '31536000',
+        });
+
+      if (thumbUploadError) {
+        throw new Error(
+          `Thumbnail storage upload failed for ${saint.slug}: ${thumbUploadError.message}`,
+        );
+      }
     }
 
     const { data: existingSaint } = await admin
@@ -217,6 +232,7 @@ async function main() {
           message_source: saint.messageSource,
           message_text: saint.messageText,
           portrait_path: saint.portraitPath,
+          portrait_has_thumb: Boolean(thumbPath),
           portrait_alt: saint.portraitAlt,
           portrait_credit: saint.portraitCredit,
           portrait_pos_x: saint.portraitPosX,

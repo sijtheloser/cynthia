@@ -4,6 +4,7 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth/guards';
 import { CATALOG_TAGS, saintDetailTag } from '@/lib/saints/catalog-cache';
+import { getPortraitStoragePaths } from '@/lib/saints/format';
 import {
   formatZodActionError,
   resolveUniqueSlug,
@@ -62,9 +63,12 @@ async function removePortraitIfUnreferenced(
   }
 
   if (!remainingRef) {
+    const pathsToRemove = getPortraitStoragePaths(cleanPath);
+    if (pathsToRemove.length === 0) return;
+
     const { error: removeError } = await supabase.storage
       .from('saint-portraits')
-      .remove([cleanPath]);
+      .remove(pathsToRemove);
     if (removeError) {
       console.error('removePortraitIfUnreferenced storage remove failed', removeError.message);
     }
@@ -206,6 +210,24 @@ export async function saveSaintAction(
   }
 
   const { id: savedId, slug: savedSlug } = savedParsed.data;
+
+  if (data.portraitPath === null) {
+    const { error: thumbFlagError } = await supabase
+      .from('saints')
+      .update({ portrait_has_thumb: false })
+      .eq('id', savedId);
+    if (thumbFlagError) {
+      console.error('saveSaintAction portrait_has_thumb reset failed', thumbFlagError.code);
+    }
+  } else if (existing?.portrait_path !== data.portraitPath) {
+    const { error: thumbFlagError } = await supabase
+      .from('saints')
+      .update({ portrait_has_thumb: true })
+      .eq('id', savedId);
+    if (thumbFlagError) {
+      console.error('saveSaintAction portrait_has_thumb update failed', thumbFlagError.code);
+    }
+  }
 
   if (existing?.portrait_path && existing.portrait_path !== data.portraitPath) {
     await removePortraitIfUnreferenced(supabase, existing.portrait_path);

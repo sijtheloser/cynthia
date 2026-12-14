@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useDeferredValue, useId, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   deleteSaintAction,
@@ -358,7 +358,7 @@ export function SaintForm({ mode, initialSaint }: SaintFormProps) {
     }));
   }
 
-  function buildNormalizedPrayers(): SaintPrayerInput[] {
+  const normalizedPrayers = useMemo<SaintPrayerInput[]>(() => {
     const rawItems = prayers.map((item, index) => ({
       slug: item.slug.trim() || slugifySaintName(item.title) || `prayer-${index + 1}`,
       title: item.title.trim(),
@@ -367,9 +367,9 @@ export function SaintForm({ mode, initialSaint }: SaintFormProps) {
       text: splitParagraphs(item.textRaw),
     }));
     return deduplicatePrayerSlugs(rawItems);
-  }
+  }, [prayers]);
 
-  function buildNormalizedNovena(): SaintNovenaInput | null {
+  const normalizedNovena = useMemo<SaintNovenaInput | null>(() => {
     if (!novenaEnabled) return null;
     const closingLines = splitParagraphs(novenaState.closingRaw);
     return {
@@ -383,10 +383,10 @@ export function SaintForm({ mode, initialSaint }: SaintFormProps) {
         text: day.text.trim(),
       })),
     };
-  }
+  }, [novenaEnabled, novenaState]);
 
-  function buildPreviewData(): MobileSaintPreviewData {
-    return {
+  const previewData = useMemo<MobileSaintPreviewData>(
+    () => ({
       slug: isSlugLocked ? slug : slugifySaintName(slug) || slugifySaintName(name) || 'saint',
       name,
       subtitle: subtitle.trim() || null,
@@ -410,10 +410,39 @@ export function SaintForm({ mode, initialSaint }: SaintFormProps) {
       tintSecondary,
       sourceUrl: sourceUrl.trim() || null,
       status,
-      prayers: buildNormalizedPrayers(),
-      novena: buildNormalizedNovena(),
-    };
-  }
+      prayers: normalizedPrayers,
+      novena: normalizedNovena,
+    }),
+    [
+      isSlugLocked,
+      slug,
+      name,
+      subtitle,
+      feastMonth,
+      clampedFeastDay,
+      rank,
+      lived,
+      patronOfText,
+      honours,
+      background,
+      lifeRaw,
+      messageQuote,
+      messageSource,
+      messageText,
+      portraitPath,
+      portraitAlt,
+      portraitCredit,
+      portraitPosX,
+      portraitPosY,
+      tintPrimary,
+      tintSecondary,
+      sourceUrl,
+      status,
+      normalizedPrayers,
+      normalizedNovena,
+    ],
+  );
+  const deferredPreviewData = useDeferredValue(previewData);
 
   async function handleSave(targetStatus: 'draft' | 'published') {
     if (busyAction) return;
@@ -450,8 +479,8 @@ export function SaintForm({ mode, initialSaint }: SaintFormProps) {
       tintPrimary,
       tintSecondary,
       sourceUrl: sourceUrl.trim() || null,
-      prayers: buildNormalizedPrayers(),
-      novena: buildNormalizedNovena(),
+      prayers: normalizedPrayers,
+      novena: normalizedNovena,
     };
 
     const parsed = SaveSaintInputSchema.safeParse(candidatePayload);
@@ -1724,7 +1753,7 @@ export function SaintForm({ mode, initialSaint }: SaintFormProps) {
               : 'hidden min-[960px]:block min-[960px]:sticky min-[960px]:top-4'
           }
         >
-          <MobileSaintPreview saint={buildPreviewData()} />
+          <MobileSaintPreview saint={deferredPreviewData} />
         </div>
       </div>
     </div>

@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useOfflineSyncContext } from '@/components/reader/OfflineSyncProvider';
 import { enqueueOfflineMutation } from '@/lib/offline/idb';
@@ -97,7 +96,6 @@ export function NovenaTracker({
   initialHasProgressRow,
   initialReaderStep,
 }: NovenaTrackerProps) {
-  const router = useRouter();
   const { userId: contextUserId } = useOfflineSyncContext();
   const effectiveUserId = userId || contextUserId;
   const resolvedTarget: NovenaTrackerTarget = target ?? {
@@ -176,10 +174,8 @@ export function NovenaTracker({
     }
   }
 
-  async function applyOfflineDayToggle(dayIndex: number, nextCompleted: boolean) {
+  async function enqueueOfflineDayToggle(dayIndex: number, nextCompleted: boolean) {
     if (!effectiveUserId) return;
-    const optimisticDays = normalizeDays(completedDays);
-    optimisticDays[dayIndex] = nextCompleted;
     if (resolvedTarget.kind === 'standalone') {
       await enqueueOfflineMutation({
         userId: effectiveUserId,
@@ -199,24 +195,30 @@ export function NovenaTracker({
         completed: nextCompleted,
       });
     }
-    setCompletedDays(optimisticDays);
-    setHasProgressRow(true);
     setStatusMessage('Saved offline — will sync when connected.');
   }
 
   async function handleToggleSelectedDay() {
     if (togglingDay || resettingDays || removingNovena) return;
+    const previousDays = completedDays;
+    const previousHasProgressRow = hasProgressRow;
+    const nextCompleted = !completedDays[currentDay];
+    const optimisticDays = normalizeDays(completedDays);
+    optimisticDays[currentDay] = nextCompleted;
+    const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+
     setTogglingDay(true);
     setErrorMessage(null);
     setStatusMessage(null);
-
-    const nextCompleted = !completedDays[currentDay];
-    const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+    setCompletedDays(optimisticDays);
+    setHasProgressRow(true);
 
     if (isOfflineNow && effectiveUserId) {
       try {
-        await applyOfflineDayToggle(currentDay, nextCompleted);
+        await enqueueOfflineDayToggle(currentDay, nextCompleted);
       } catch {
+        setCompletedDays(previousDays);
+        setHasProgressRow(previousHasProgressRow);
         setErrorMessage('Could not update novena progress. Please try again.');
       } finally {
         setTogglingDay(false);
@@ -241,6 +243,8 @@ export function NovenaTracker({
             });
 
       if (!result.ok) {
+        setCompletedDays(previousDays);
+        setHasProgressRow(previousHasProgressRow);
         setErrorMessage(result.error);
         return;
       }
@@ -252,7 +256,6 @@ export function NovenaTracker({
           ? `Day ${currentDay + 1} marked as prayed.`
           : `Day ${currentDay + 1} marked as not prayed.`,
       );
-      router.refresh();
     } catch (error) {
       if (
         effectiveUserId &&
@@ -260,12 +263,14 @@ export function NovenaTracker({
           error instanceof TypeError)
       ) {
         try {
-          await applyOfflineDayToggle(currentDay, nextCompleted);
+          await enqueueOfflineDayToggle(currentDay, nextCompleted);
           return;
         } catch {
-          // Fall through to error message.
+          // Fall through to rollback and error message.
         }
       }
+      setCompletedDays(previousDays);
+      setHasProgressRow(previousHasProgressRow);
       setErrorMessage('Could not update novena progress. Please try again.');
     } finally {
       setTogglingDay(false);
@@ -303,7 +308,6 @@ export function NovenaTracker({
       setIntentionDraft(result.intention ?? '');
       setHasProgressRow(true);
       setStatusMessage(result.intention ? 'Private intention saved.' : 'Private intention cleared.');
-      router.refresh();
     } catch {
       setErrorMessage('Connect to the internet to update your private intention.');
     } finally {
@@ -341,7 +345,6 @@ export function NovenaTracker({
         setIntentionDraft(result.intention);
       }
       setStatusMessage('Novena days reset to 0 of 9. Your private intention was kept.');
-      router.refresh();
     } catch {
       setErrorMessage('Connect to the internet to reset novena days.');
     } finally {
@@ -378,7 +381,6 @@ export function NovenaTracker({
       setIntentionDraft('');
       setHasProgressRow(false);
       setStatusMessage('Novena removed from your progress.');
-      router.refresh();
     } catch {
       setErrorMessage('Connect to the internet to remove this novena.');
     } finally {
@@ -420,7 +422,7 @@ export function NovenaTracker({
     <main className="pb-[calc(36px+var(--safe-bottom))]">
       {/* Sticky Reader Bar */}
       <div
-        className="sticky top-0 z-20 flex items-center justify-between border-b px-5 py-3 backdrop-blur-md"
+        className="sticky top-0 z-20 flex items-center justify-between border-b px-5 py-3"
         style={{
           background: 'var(--bg)',
           borderColor: 'var(--line)',

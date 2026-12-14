@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { FAVOURITE_DELTA_EVENT } from '@/lib/saints/favourite-events';
 
 export interface TabBarProps {
   favouriteCount: number;
@@ -32,6 +33,25 @@ export function shouldShowReaderTabBar(pathname: string | null | undefined): boo
 
 export function TabBar({ favouriteCount }: TabBarProps) {
   const pathname = usePathname();
+  const [displayCount, setDisplayCount] = useState(favouriteCount);
+
+  useEffect(() => {
+    setDisplayCount(favouriteCount);
+  }, [favouriteCount]);
+
+  useEffect(() => {
+    function handleFavouriteDelta(event: Event) {
+      const detail = (event as CustomEvent<unknown>).detail;
+      if (detail === 1 || detail === -1) {
+        setDisplayCount((prev) => Math.max(0, prev + detail));
+      }
+    }
+    window.addEventListener(FAVOURITE_DELTA_EVENT, handleFavouriteDelta);
+    return () => {
+      window.removeEventListener(FAVOURITE_DELTA_EVENT, handleFavouriteDelta);
+    };
+  }, []);
+
   if (!shouldShowReaderTabBar(pathname)) {
     return null;
   }
@@ -78,7 +98,7 @@ export function TabBar({ favouriteCount }: TabBarProps) {
       href: '/favourites',
       label: 'Favourites',
       isActive: (path) => path === '/favourites',
-      badgeCount: favouriteCount,
+      badgeCount: displayCount,
       icon: (
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" />
@@ -90,7 +110,7 @@ export function TabBar({ favouriteCount }: TabBarProps) {
   return (
     <nav
       aria-label="Main"
-      className="fixed bottom-0 left-1/2 z-40 w-full max-w-[480px] -translate-x-1/2 border-t backdrop-blur-md"
+      className="fixed bottom-0 left-1/2 z-40 w-full max-w-[480px] -translate-x-1/2 border-t"
       style={{
         background: 'var(--surface)',
         borderColor: 'var(--line)',

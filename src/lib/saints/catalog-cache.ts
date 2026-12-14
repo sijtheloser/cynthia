@@ -50,6 +50,7 @@ export interface CachedSaintIndexItem {
   portrait_alt: string;
   portrait_pos_x: number;
   portrait_pos_y: number;
+  portrait_has_thumb?: boolean;
   tint_primary: string;
   tint_secondary: string;
 }
@@ -270,7 +271,7 @@ export async function getCachedSaintsIndex(
       const { data, error } = await client
         .from('saints')
         .select(
-          'id, slug, name, subtitle, feast_month, feast_day, rank, patron_of, teaser, message_quote, message_source, portrait_path, portrait_alt, portrait_pos_x, portrait_pos_y, tint_primary, tint_secondary',
+          'id, slug, name, subtitle, feast_month, feast_day, rank, patron_of, teaser, message_quote, message_source, portrait_path, portrait_alt, portrait_pos_x, portrait_pos_y, portrait_has_thumb, tint_primary, tint_secondary',
         )
         .eq('status', 'published')
         .order('feast_month', { ascending: true })

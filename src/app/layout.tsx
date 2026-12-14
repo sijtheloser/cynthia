@@ -1,9 +1,5 @@
-import '@fontsource/eb-garamond/400.css';
-import '@fontsource/eb-garamond/400-italic.css';
-import '@fontsource/eb-garamond/500.css';
-import '@fontsource/eb-garamond/500-italic.css';
-import '@fontsource/eb-garamond/600.css';
 import type { Metadata, Viewport } from 'next';
+import './fonts.css';
 import './globals.css';
 
 export const metadata: Metadata = {

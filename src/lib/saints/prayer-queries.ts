@@ -50,6 +50,7 @@ export interface HubSaintSummary {
   portrait_alt: string;
   portrait_pos_x: number;
   portrait_pos_y: number;
+  portrait_has_thumb?: boolean;
   tint_primary: string;
   tint_secondary: string;
 }

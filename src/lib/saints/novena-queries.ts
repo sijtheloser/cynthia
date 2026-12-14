@@ -76,6 +76,7 @@ export interface FavouriteSaintSummary extends RotatableSaint {
   portrait_alt: string;
   portrait_pos_x: number;
   portrait_pos_y: number;
+  portrait_has_thumb?: boolean;
   tint_primary: string;
   tint_secondary: string;
 }
@@ -310,7 +311,7 @@ export async function loadFavouritesPageData(
   const favouritesResult = await supabase
     .from('user_favourites')
     .select(
-      'saint_id, created_at, saints!inner(id, slug, name, subtitle, feast_month, feast_day, rank, teaser, portrait_path, portrait_alt, portrait_pos_x, portrait_pos_y, tint_primary, tint_secondary, status)',
+      'saint_id, created_at, saints!inner(id, slug, name, subtitle, feast_month, feast_day, rank, teaser, portrait_path, portrait_alt, portrait_pos_x, portrait_pos_y, portrait_has_thumb, tint_primary, tint_secondary, status)',
     )
     .eq('user_id', userId)
     .eq('saints.status', 'published')
@@ -368,6 +369,7 @@ export async function loadFavouritesPageData(
       portrait_alt: saint.portrait_alt,
       portrait_pos_x: saint.portrait_pos_x,
       portrait_pos_y: saint.portrait_pos_y,
+      portrait_has_thumb: saint.portrait_has_thumb === true,
       tint_primary: saint.tint_primary,
       tint_secondary: saint.tint_secondary,
     },

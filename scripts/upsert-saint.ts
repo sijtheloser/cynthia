@@ -6,7 +6,7 @@ import {
   renderSaintsCalendarMarkdown,
   type CalendarLedgerRow,
 } from '@/lib/saints/calendar-ledger';
-import { getSaintTeaser } from '@/lib/saints/format';
+import { getPortraitStoragePaths, getSaintTeaser, toPortraitThumbPath } from '@/lib/saints/format';
 import {
   findMatchingPortraitFilename,
   formatFeastDatePrefix,
@@ -225,6 +225,7 @@ async function normalizeAndUploadLocalPortrait(
 
   const normalized = await normalizePortraitBuffer(fileBuffer);
   const portraitPath = `${crypto.randomUUID()}.jpg`;
+  const thumbPath = toPortraitThumbPath(portraitPath);
 
   const { error: uploadError } = await admin.storage
     .from('saint-portraits')
@@ -238,11 +239,34 @@ async function normalizeAndUploadLocalPortrait(
     throw new Error(`Storage upload failed for ${path.basename(fullFilePath)}: ${uploadError.message}`);
   }
 
-  if (oldPortraitPath && PORTRAIT_PATH_PATTERN.test(oldPortraitPath) && oldPortraitPath !== portraitPath) {
-    await admin.storage
+  if (thumbPath) {
+    const { error: thumbUploadError } = await admin.storage
       .from('saint-portraits')
-      .remove([oldPortraitPath])
-      .catch(() => undefined);
+      .upload(thumbPath, normalized.thumbBuffer, {
+        contentType: 'image/jpeg',
+        cacheControl: '31536000',
+        upsert: false,
+      });
+
+    if (thumbUploadError) {
+      await admin.storage
+        .from('saint-portraits')
+        .remove([portraitPath])
+        .catch(() => undefined);
+      throw new Error(
+        `Thumbnail upload failed for ${path.basename(fullFilePath)}: ${thumbUploadError.message}`,
+      );
+    }
+  }
+
+  if (oldPortraitPath && PORTRAIT_PATH_PATTERN.test(oldPortraitPath) && oldPortraitPath !== portraitPath) {
+    const pathsToRemove = getPortraitStoragePaths(oldPortraitPath);
+    if (pathsToRemove.length > 0) {
+      await admin.storage
+        .from('saint-portraits')
+        .remove(pathsToRemove)
+        .catch(() => undefined);
+    }
   }
 
   return {
@@ -491,7 +515,7 @@ async function runUpsertFromFile(
     const { data: existingSaint, error: lookupError } = await admin
       .from('saints')
       .select(
-        'id, published_at, portrait_path, portrait_alt, portrait_credit, tint_primary, tint_secondary',
+        'id, published_at, portrait_path, portrait_has_thumb, portrait_alt, portrait_credit, tint_primary, tint_secondary',
       )
       .eq('slug', validated.slug)
       .maybeSingle();
@@ -504,6 +528,7 @@ async function runUpsertFromFile(
       existingSaint?.portrait_path && PORTRAIT_PATH_PATTERN.test(existingSaint.portrait_path)
         ? existingSaint.portrait_path
         : null;
+    let portraitHasThumb = Boolean(portraitPath && existingSaint?.portrait_has_thumb);
     let tintPrimary = existingSaint?.tint_primary || validated.tintPrimary;
     let tintSecondary = existingSaint?.tint_secondary || validated.tintSecondary;
     const portraitAlt = existingSaint?.portrait_alt || validated.portraitAlt;
@@ -515,6 +540,7 @@ async function runUpsertFromFile(
       const uploaded = await normalizeAndUploadLocalPortrait(admin, fullPortraitPath, portraitPath);
       if (uploaded) {
         portraitPath = uploaded.portraitPath;
+        portraitHasThumb = true;
         tintPrimary = uploaded.tintPrimary;
         tintSecondary = uploaded.tintSecondary;
         portraitSummary = `uploaded from ${matchedPortraitFile} -> ${portraitPath}`;
@@ -538,6 +564,7 @@ async function runUpsertFromFile(
       message_source: validated.messageSource,
       message_text: validated.messageText,
       portrait_path: portraitPath,
+      portrait_has_thumb: portraitPath ? portraitHasThumb : false,
       portrait_alt: portraitAlt,
       portrait_credit: portraitCredit,
       portrait_pos_x: validated.portraitPosX,
@@ -761,6 +788,7 @@ async function runSyncPortraits(
       .from('saints')
       .update({
         portrait_path: uploaded.portraitPath,
+        portrait_has_thumb: true,
         portrait_alt: saint.portrait_alt || `Portrait of ${saint.name}`,
         tint_primary: uploaded.tintPrimary,
         tint_secondary: uploaded.tintSecondary,

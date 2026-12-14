@@ -93,7 +93,7 @@ export function PrayerReader({
   return (
     <main className="min-h-[100dvh] pb-[calc(36px+var(--safe-bottom))]">
       <div
-        className="sticky top-0 z-20 flex min-h-[44px] items-center justify-between gap-3 border-b px-5 py-3 backdrop-blur-md"
+        className="sticky top-0 z-20 flex min-h-[44px] items-center justify-between gap-3 border-b px-5 py-3"
         style={{
           background: 'var(--bg)',
           borderColor: 'var(--line)',

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth/guards';
@@ -15,6 +16,7 @@ import type { Database, NovenaDayEntry } from '@/lib/supabase/database.types';
 
 export const dynamic = 'force-dynamic';
 
+const PACK_VERSION = 1;
 const SAINT_PRAYERS_PAGE_SIZE = 1000;
 
 const GATE_HEADERS = {
@@ -27,6 +29,8 @@ const AUTH_HEADERS = {
   'X-Saintly-Auth': 'authenticated',
 } as const;
 
+type CatalogVersionRow = Database['public']['Functions']['get_catalog_version']['Returns'][number];
+
 interface RawSaintPrayerRow {
   id: string;
   saint_id: string;
@@ -36,6 +40,24 @@ interface RawSaintPrayerRow {
   note: string | null;
   text: string[];
   sort_order: number;
+}
+
+interface NovenaProgressVersionRow {
+  saint_id: string;
+  updated_at: string;
+}
+
+interface StandaloneNovenaProgressVersionRow {
+  novena_id: string;
+  updated_at: string;
+}
+
+interface FallbackCatalogSignature {
+  saints: string[];
+  dailyPrayers: string[];
+  saintPrayers: string[];
+  saintNovenas: string[];
+  standaloneNovenas: string[];
 }
 
 function normalizeNovenaDays(raw: readonly NovenaDayEntry[] | null | undefined): NovenaDayEntry[] {
@@ -49,6 +71,75 @@ function normalizeNovenaDays(raw: readonly NovenaDayEntry[] | null | undefined):
       text: typeof entry?.text === 'string' ? entry.text : '',
     };
   });
+}
+
+function normalizeEtagToken(token: string): string {
+  const trimmed = token.trim();
+  return trimmed.startsWith('W/') ? trimmed.slice(2).trim() : trimmed;
+}
+
+function matchesIfNoneMatch(headerValue: string | null | undefined, currentEtag: string): boolean {
+  if (!headerValue) return false;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return false;
+  if (trimmed === '*') return true;
+
+  const normalizedCurrent = normalizeEtagToken(currentEtag);
+  return trimmed
+    .split(',')
+    .map((part) => normalizeEtagToken(part))
+    .some((candidate) => candidate === '*' || candidate === normalizedCurrent);
+}
+
+function computeOfflinePackEtag(params: {
+  userId: string;
+  catalogVersion: CatalogVersionRow | null;
+  fallbackCatalog?: FallbackCatalogSignature;
+  favouriteSaintIds: readonly string[];
+  novenaProgress: readonly NovenaProgressVersionRow[];
+  standaloneNovenaProgress: readonly StandaloneNovenaProgressVersionRow[];
+}): string {
+  const catalogPart = params.catalogVersion
+    ? {
+        saints_count: params.catalogVersion.saints_count ?? 0,
+        saints_max_updated_at: params.catalogVersion.saints_max_updated_at ?? null,
+        daily_prayers_count: params.catalogVersion.daily_prayers_count ?? 0,
+        daily_prayers_max_updated_at: params.catalogVersion.daily_prayers_max_updated_at ?? null,
+        saint_prayers_count: params.catalogVersion.saint_prayers_count ?? 0,
+        saint_prayers_max_updated_at: params.catalogVersion.saint_prayers_max_updated_at ?? null,
+        saint_novenas_count: params.catalogVersion.saint_novenas_count ?? 0,
+        saint_novenas_max_updated_at: params.catalogVersion.saint_novenas_max_updated_at ?? null,
+        standalone_novenas_count: params.catalogVersion.standalone_novenas_count ?? 0,
+        standalone_novenas_max_updated_at:
+          params.catalogVersion.standalone_novenas_max_updated_at ?? null,
+        latest_updated_at: params.catalogVersion.latest_updated_at ?? null,
+      }
+    : {
+        fallback: true,
+        ...(params.fallbackCatalog ?? {
+          saints: [],
+          dailyPrayers: [],
+          saintPrayers: [],
+          saintNovenas: [],
+          standaloneNovenas: [],
+        }),
+      };
+
+  const canonical = JSON.stringify({
+    version: PACK_VERSION,
+    userId: params.userId,
+    catalog: catalogPart,
+    favourites: [...params.favouriteSaintIds].sort(),
+    novenaProgress: params.novenaProgress
+      .map((row) => `${row.saint_id}:${row.updated_at}`)
+      .sort(),
+    standaloneNovenaProgress: params.standaloneNovenaProgress
+      .map((row) => `${row.novena_id}:${row.updated_at}`)
+      .sort(),
+  });
+
+  const digest = createHash('sha256').update(canonical).digest('hex');
+  return `"${digest}"`;
 }
 
 async function fetchAllPublishedSaintPrayers(supabase: SupabaseClient<Database>) {
@@ -83,7 +174,7 @@ async function fetchAllPublishedSaintPrayers(supabase: SupabaseClient<Database>)
   return { data: allRows, error: null };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const { supabase, user } = await getCurrentUser();
 
   if (!user) {
@@ -91,6 +182,97 @@ export async function GET() {
       { error: 'Authentication required.' },
       { status: 401, headers: GATE_HEADERS },
     );
+  }
+
+  const ifNoneMatch = request.headers.get('if-none-match');
+  const hasCatalogVersionRpc = typeof supabase.rpc === 'function';
+
+  let catalogVersionRow: CatalogVersionRow | null = null;
+  let preloadedFavourites:
+    | { data: Array<{ saint_id: string }> | null; error: { code?: string } | null }
+    | null = null;
+
+  if (hasCatalogVersionRpc) {
+    const [
+      catalogVersionResult,
+      favouritesVersionResult,
+      novenaVersionResult,
+      standaloneVersionResult,
+    ] = await Promise.all([
+      supabase.rpc('get_catalog_version'),
+      supabase
+        .from('user_favourites')
+        .select('saint_id, saints!inner(status)')
+        .eq('user_id', user.id)
+        .eq('saints.status', 'published'),
+      supabase
+        .from('user_novena_progress')
+        .select('saint_id, updated_at, saint_novenas!inner(saints!inner(status))')
+        .eq('user_id', user.id)
+        .eq('saint_novenas.saints.status', 'published'),
+      supabase
+        .from('user_standalone_novena_progress')
+        .select('novena_id, updated_at, standalone_novenas!inner(status)')
+        .eq('user_id', user.id)
+        .eq('standalone_novenas.status', 'published'),
+    ]);
+
+    const versionQueryErrors = [
+      favouritesVersionResult.error,
+      novenaVersionResult.error,
+      standaloneVersionResult.error,
+    ].filter(Boolean);
+
+    if (versionQueryErrors.length > 0) {
+      console.error(
+        'GET /api/offline-pack version query failed',
+        versionQueryErrors.map((err) => err?.code).join(','),
+      );
+      return NextResponse.json(
+        { error: 'Could not prepare offline reading pack.' },
+        { status: 500, headers: { 'Cache-Control': 'private, no-store' } },
+      );
+    }
+
+    preloadedFavourites = {
+      data: (favouritesVersionResult.data ?? []) as Array<{ saint_id: string }>,
+      error: null,
+    };
+
+    if (!catalogVersionResult.error) {
+      const rawData = catalogVersionResult.data as
+        | CatalogVersionRow[]
+        | CatalogVersionRow
+        | null
+        | undefined;
+      catalogVersionRow = Array.isArray(rawData) ? (rawData[0] ?? null) : (rawData ?? null);
+    }
+
+    if (catalogVersionRow) {
+      const favouriteIds = (favouritesVersionResult.data ?? []).map((row) => row.saint_id);
+      const novenaVersionRows = (novenaVersionResult.data ?? []) as NovenaProgressVersionRow[];
+      const standaloneVersionRows = (standaloneVersionResult.data ??
+        []) as StandaloneNovenaProgressVersionRow[];
+
+      const etag = computeOfflinePackEtag({
+        userId: user.id,
+        catalogVersion: catalogVersionRow,
+        favouriteSaintIds: favouriteIds,
+        novenaProgress: novenaVersionRows,
+        standaloneNovenaProgress: standaloneVersionRows,
+      });
+
+      if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+        return new NextResponse(null, {
+          status: 304,
+          headers: {
+            ...AUTH_HEADERS,
+            ETag: etag,
+            Vary: 'Cookie',
+          },
+        });
+      }
+    }
   }
 
   const [
@@ -129,11 +311,13 @@ export async function GET() {
       .eq('status', 'published')
       .order('sort_order', { ascending: true })
       .order('slug', { ascending: true }),
-    supabase
-      .from('user_favourites')
-      .select('saint_id, saints!inner(status)')
-      .eq('user_id', user.id)
-      .eq('saints.status', 'published'),
+    preloadedFavourites
+      ? Promise.resolve(preloadedFavourites)
+      : supabase
+          .from('user_favourites')
+          .select('saint_id, saints!inner(status)')
+          .eq('user_id', user.id)
+          .eq('saints.status', 'published'),
     supabase
       .from('user_novena_progress')
       .select(
@@ -228,8 +412,25 @@ export async function GET() {
     updated_at: row.updated_at,
   }));
 
+  const etag = computeOfflinePackEtag({
+    userId: user.id,
+    catalogVersion: catalogVersionRow,
+    fallbackCatalog: catalogVersionRow
+      ? undefined
+      : {
+          saints: saints.map((row) => row.id),
+          dailyPrayers: dailyPrayers.map((row) => row.id),
+          saintPrayers: saintPrayers.map((row) => row.id),
+          saintNovenas: saintNovenas.map((row) => row.id),
+          standaloneNovenas: standaloneNovenas.map((row) => row.id),
+        },
+    favouriteSaintIds,
+    novenaProgress,
+    standaloneNovenaProgress,
+  });
+
   const payload: OfflinePackPayload = {
-    version: 1,
+    version: PACK_VERSION,
     userId: user.id,
     syncedAt: new Date().toISOString(),
     saints,
@@ -242,5 +443,12 @@ export async function GET() {
     standaloneNovenaProgress,
   };
 
-  return NextResponse.json(payload, { status: 200, headers: AUTH_HEADERS });
+  return NextResponse.json(payload, {
+    status: 200,
+    headers: {
+      ...AUTH_HEADERS,
+      ETag: etag,
+      Vary: 'Cookie',
+    },
+  });
 }

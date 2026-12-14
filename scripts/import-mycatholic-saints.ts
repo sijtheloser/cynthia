@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { getPortraitStoragePaths, toPortraitThumbPath } from '@/lib/saints/format';
 import {
   detectAntiBotChallenge,
   parseImportFileRecords,
@@ -174,6 +175,7 @@ async function downloadAndNormalizePortrait(
   portraitUrl: string,
 ): Promise<{
   jpegBuffer: Buffer;
+  thumbBuffer: Buffer;
   portraitPath: string;
   tintPrimary: string;
   tintSecondary: string;
@@ -211,6 +213,7 @@ async function downloadAndNormalizePortrait(
 
     return {
       jpegBuffer: normalized.jpegBuffer,
+      thumbBuffer: normalized.thumbBuffer,
       portraitPath,
       tintPrimary: normalized.tintPrimary,
       tintSecondary: normalized.tintSecondary,
@@ -403,7 +406,7 @@ async function main(): Promise<void> {
     const { data: existingSaint, error: lookupError } = await admin
       .from('saints')
       .select(
-        'id, published_at, portrait_path, portrait_alt, portrait_credit, tint_primary, tint_secondary',
+        'id, published_at, portrait_path, portrait_has_thumb, portrait_alt, portrait_credit, tint_primary, tint_secondary',
       )
       .eq('slug', validated.slug)
       .maybeSingle();
@@ -412,10 +415,12 @@ async function main(): Promise<void> {
       throw new Error(`Lookup failed for ${validated.slug}: ${lookupError.message}`);
     }
 
+    const previousPortraitPath = existingSaint?.portrait_path ?? null;
     let portraitPath: string | null =
-      existingSaint?.portrait_path && PORTRAIT_PATH_PATTERN.test(existingSaint.portrait_path)
-        ? existingSaint.portrait_path
+      previousPortraitPath && PORTRAIT_PATH_PATTERN.test(previousPortraitPath)
+        ? previousPortraitPath
         : null;
+    let portraitHasThumb = Boolean(portraitPath && existingSaint?.portrait_has_thumb);
     let portraitAlt = existingSaint?.portrait_alt || validated.portraitAlt;
     let portraitCredit = existingSaint?.portrait_credit ?? validated.portraitCredit;
     let tintPrimary = existingSaint?.tint_primary || validated.tintPrimary;
@@ -424,6 +429,7 @@ async function main(): Promise<void> {
     if (!portraitPath && saint.portraitUrl) {
       const processed = await downloadAndNormalizePortrait(saint.portraitUrl);
       if (processed) {
+        const thumbPath = toPortraitThumbPath(processed.portraitPath);
         const { error: uploadError } = await admin.storage
           .from('saint-portraits')
           .upload(processed.portraitPath, processed.jpegBuffer, {
@@ -437,12 +443,46 @@ async function main(): Promise<void> {
             `  [portrait] Storage upload failed for ${validated.slug} (${uploadError.message}); using monogram fallback.`,
           );
         } else {
-          portraitPath = processed.portraitPath;
-          portraitAlt = `Portrait of ${validated.name}`;
-          portraitCredit = validated.sourceUrl ? `Source: ${validated.sourceUrl}` : null;
-          tintPrimary = processed.tintPrimary;
-          tintSecondary = processed.tintSecondary;
-          uploadedPortraits += 1;
+          let thumbFailed = false;
+          if (thumbPath) {
+            const { error: thumbUploadError } = await admin.storage
+              .from('saint-portraits')
+              .upload(thumbPath, processed.thumbBuffer, {
+                contentType: 'image/jpeg',
+                cacheControl: '31536000',
+                upsert: false,
+              });
+
+            if (thumbUploadError) {
+              thumbFailed = true;
+              console.warn(
+                `  [portrait] Thumbnail upload failed for ${validated.slug} (${thumbUploadError.message}); using monogram fallback.`,
+              );
+              await admin.storage
+                .from('saint-portraits')
+                .remove([processed.portraitPath])
+                .catch(() => undefined);
+            }
+          }
+
+          if (!thumbFailed) {
+            if (previousPortraitPath && previousPortraitPath !== processed.portraitPath) {
+              const oldPaths = getPortraitStoragePaths(previousPortraitPath);
+              if (oldPaths.length > 0) {
+                await admin.storage
+                  .from('saint-portraits')
+                  .remove(oldPaths)
+                  .catch(() => undefined);
+              }
+            }
+            portraitPath = processed.portraitPath;
+            portraitHasThumb = Boolean(thumbPath);
+            portraitAlt = `Portrait of ${validated.name}`;
+            portraitCredit = validated.sourceUrl ? `Source: ${validated.sourceUrl}` : null;
+            tintPrimary = processed.tintPrimary;
+            tintSecondary = processed.tintSecondary;
+            uploadedPortraits += 1;
+          }
         }
       }
     }
@@ -468,6 +508,7 @@ async function main(): Promise<void> {
           message_source: validated.messageSource,
           message_text: validated.messageText,
           portrait_path: portraitPath,
+          portrait_has_thumb: portraitPath ? portraitHasThumb : false,
           portrait_alt: portraitAlt,
           portrait_credit: portraitCredit,
           portrait_pos_x: validated.portraitPosX,

@@ -17,7 +17,8 @@
     "upsert:saint": "tsx scripts/upsert-saint.ts",
     "sync:portraits": "tsx scripts/upsert-saint.ts --sync-portraits",
     "sync:calendar": "tsx scripts/upsert-saint.ts --sync-calendar",
-    "fetch:saint-source": "tsx scripts/fetch-saint-source.ts"
+    "fetch:saint-source": "tsx scripts/fetch-saint-source.ts",
+    "backfill:thumbnails": "tsx scripts/backfill-thumbnails.ts"
   },
   "dependencies": {
     "@fontsource/eb-garamond": "^5.2.0",

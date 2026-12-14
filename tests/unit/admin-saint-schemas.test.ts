@@ -37,6 +37,7 @@ import {
 
 const VALID_SAINT_ID = '11111111-1111-4111-8111-111111111111';
 const VALID_PORTRAIT_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg';
+const VALID_PORTRAIT_A_THUMB = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa-thumb.jpg';
 const VALID_PORTRAIT_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg';
 
 function createValidNovenaFixture() {
@@ -355,6 +356,7 @@ describe('Admin saint Server Actions', () => {
       error: null,
     });
 
+    const updatePayloads: unknown[] = [];
     const fromMock = vi.fn().mockImplementation(() => ({
       select: (columns: string) => {
         if (columns.includes('published_at')) {
@@ -370,6 +372,12 @@ describe('Admin saint Server Actions', () => {
               maybeSingle: refCheckMock,
             }),
           }),
+        };
+      },
+      update: (payload: unknown) => {
+        updatePayloads.push(payload);
+        return {
+          eq: () => Promise.resolve({ error: null }),
         };
       },
     }));
@@ -424,7 +432,8 @@ describe('Admin saint Server Actions', () => {
       }),
     );
 
-    expect(storageRemoveMock).toHaveBeenCalledWith([VALID_PORTRAIT_A]);
+    expect(updatePayloads).toEqual([{ portrait_has_thumb: true }]);
+    expect(storageRemoveMock).toHaveBeenCalledWith([VALID_PORTRAIT_A, VALID_PORTRAIT_A_THUMB]);
     expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:saints');
     expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:saint:joseph-original');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/');
@@ -446,11 +455,18 @@ describe('Admin saint Server Actions', () => {
       error: null,
     });
 
+    const updatePayloads: unknown[] = [];
     const fromMock = vi.fn().mockImplementation(() => ({
       select: () => Promise.resolve({
         data: [{ id: 'other-id', slug: 'therese' }],
         error: null,
       }),
+      update: (payload: unknown) => {
+        updatePayloads.push(payload);
+        return {
+          eq: () => Promise.resolve({ error: null }),
+        };
+      },
     }));
 
     mockRequireAdmin.mockResolvedValue({
@@ -593,7 +609,7 @@ describe('Admin saint Server Actions', () => {
       id: VALID_SAINT_ID,
       slug: 'padre-pio',
     });
-    expect(storageRemoveMock).toHaveBeenCalledWith([VALID_PORTRAIT_A]);
+    expect(storageRemoveMock).toHaveBeenCalledWith([VALID_PORTRAIT_A, VALID_PORTRAIT_A_THUMB]);
     expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:saints');
     expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:saint:padre-pio');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/saints/padre-pio');

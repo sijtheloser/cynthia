@@ -103,12 +103,30 @@ describe('SaintPortrait', () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = originalSupabaseUrl;
   });
 
-  it('builds Supabase public storage URLs safely', () => {
+  it('builds Supabase public storage URLs safely and gates -thumb.jpg strictly on portraitHasThumb', () => {
+    const uuidPath = '11111111-1111-4111-8111-111111111111.jpg';
+    const uuidThumbPath = '11111111-1111-4111-8111-111111111111-thumb.jpg';
+
     expect(getSaintPortraitUrl('abc-123.jpg')).toBe(
       'https://example.supabase.co/storage/v1/object/public/saint-portraits/abc-123.jpg',
     );
     expect(getSaintPortraitUrl('/abc-123.jpg')).toBe(
       'https://example.supabase.co/storage/v1/object/public/saint-portraits/abc-123.jpg',
+    );
+    expect(getSaintPortraitUrl(uuidPath, { size: 'thumb', portraitHasThumb: true })).toBe(
+      `https://example.supabase.co/storage/v1/object/public/saint-portraits/${uuidThumbPath}`,
+    );
+    expect(getSaintPortraitUrl(uuidPath, { size: 'thumb', portraitHasThumb: false })).toBe(
+      `https://example.supabase.co/storage/v1/object/public/saint-portraits/${uuidPath}`,
+    );
+    expect(getSaintPortraitUrl(uuidPath, { size: 'thumb' })).toBe(
+      `https://example.supabase.co/storage/v1/object/public/saint-portraits/${uuidPath}`,
+    );
+    expect(getSaintPortraitUrl(uuidPath, { size: 'hero', portraitHasThumb: true })).toBe(
+      `https://example.supabase.co/storage/v1/object/public/saint-portraits/${uuidPath}`,
+    );
+    expect(getSaintPortraitUrl('therese.jpg', { size: 'thumb', portraitHasThumb: true })).toBe(
+      'https://example.supabase.co/storage/v1/object/public/saint-portraits/therese.jpg',
     );
     expect(getSaintPortraitUrl(null)).toBeNull();
   });
@@ -138,6 +156,51 @@ describe('SaintPortrait', () => {
     fireEvent.error(img);
     expect(screen.queryByAltText('Portrait of Saint Thérèse')).not.toBeInTheDocument();
     expect(container.textContent).toContain('T');
+  });
+
+  it('uses -thumb.jpg only when size="thumb" and portraitHasThumb=true, falling back to full .jpg before monogram', () => {
+    const uuidPath = '22222222-2222-4222-8222-222222222222.jpg';
+    const uuidThumbPath = '22222222-2222-4222-8222-222222222222-thumb.jpg';
+
+    const { rerender } = render(
+      <SaintPortrait
+        name="Saint Joseph"
+        portraitPath={uuidPath}
+        portraitAlt="Portrait of Saint Joseph"
+        size="thumb"
+      />,
+    );
+
+    expect(screen.getByAltText('Portrait of Saint Joseph')).toHaveAttribute(
+      'src',
+      `https://example.supabase.co/storage/v1/object/public/saint-portraits/${uuidPath}`,
+    );
+
+    rerender(
+      <SaintPortrait
+        name="Saint Joseph"
+        portraitPath={uuidPath}
+        portraitAlt="Portrait of Saint Joseph"
+        size="thumb"
+        portraitHasThumb
+      />,
+    );
+
+    const thumbImg = screen.getByAltText('Portrait of Saint Joseph');
+    expect(thumbImg).toHaveAttribute(
+      'src',
+      `https://example.supabase.co/storage/v1/object/public/saint-portraits/${uuidThumbPath}`,
+    );
+
+    fireEvent.error(thumbImg);
+    const fullImg = screen.getByAltText('Portrait of Saint Joseph');
+    expect(fullImg).toHaveAttribute(
+      'src',
+      `https://example.supabase.co/storage/v1/object/public/saint-portraits/${uuidPath}`,
+    );
+
+    fireEvent.error(fullImg);
+    expect(screen.queryByAltText('Portrait of Saint Joseph')).not.toBeInTheDocument();
   });
 });
 

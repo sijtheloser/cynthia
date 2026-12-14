@@ -1,10 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { AccountAvatarLink } from '@/components/reader/AccountAvatarLink';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
-import { filterSaintsCatalog, formatCountdownLabel } from '@/lib/saints/catalog-helpers';
+import {
+  buildSaintSearchIndex,
+  filterIndexedSaints,
+  formatCountdownLabel,
+} from '@/lib/saints/catalog-helpers';
 import { formatFeastLabel, getSaintTeaser } from '@/lib/saints/format';
 import type { ReaderProfileIdentity, SaintLibraryItem } from '@/lib/saints/queries';
 import { daysUntilFeast, type CalendarDateParts } from '@/lib/saints/rotation';
@@ -79,14 +83,17 @@ export function SaintsLibraryClient({
     return topTags;
   }, [patronageTags, showAllPatronages, hasExtraPatronages, selectedPatronage]);
 
+  const deferredQuery = useDeferredValue(query);
+  const indexedSaints = useMemo(() => buildSaintSearchIndex(saints), [saints]);
+
   const filteredSaints = useMemo(
     () =>
-      filterSaintsCatalog(saints, {
-        query,
+      filterIndexedSaints(indexedSaints, {
+        query: deferredQuery,
         month: selectedMonth,
         patronage: selectedPatronage,
       }),
-    [saints, query, selectedMonth, selectedPatronage],
+    [indexedSaints, deferredQuery, selectedMonth, selectedPatronage],
   );
 
   const visibleSaints = useMemo(
@@ -339,6 +346,8 @@ export function SaintsLibraryClient({
                       portraitPosY={saint.portrait_pos_y}
                       tintPrimary={saint.tint_primary}
                       tintSecondary={saint.tint_secondary}
+                      size="thumb"
+                      portraitHasThumb={saint.portrait_has_thumb === true}
                       className="h-16 w-16 shrink-0 rounded-2xl"
                       monogramClassName="text-2xl"
                     />

@@ -512,7 +512,7 @@ describe('SaintDetailView', () => {
     );
   });
 
-  it('toggles favourite via Server Action and refreshes router', async () => {
+  it('toggles favourite via Server Action without redundant router.refresh() and rolls back on failure', async () => {
     const detail = createSaintDetailFixture();
     render(<SaintDetailView detail={detail} activeTab="story" />);
 
@@ -525,7 +525,26 @@ describe('SaintDetailView', () => {
         saintSlug: 'joseph',
       });
     });
-    expect(mockRouterRefresh).toHaveBeenCalledTimes(1);
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Remove Saint Joseph from favourites' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    mockToggleSaintFavouriteAction.mockResolvedValueOnce({
+      ok: false,
+      error: 'Could not update favourites.',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Saint Joseph from favourites' }));
+
+    await waitFor(() => {
+      expect(mockToggleSaintFavouriteAction).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByRole('button', { name: 'Remove Saint Joseph from favourites' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
   });
 });
 

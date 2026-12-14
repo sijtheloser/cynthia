@@ -101,6 +101,8 @@ export interface OfflinePackPayload {
   version: 1;
   userId: string;
   syncedAt: string;
+  etag?: string | null;
+  lastCheckedAt?: number;
   saints: OfflineSaintRecord[];
   dailyPrayers: OfflineDailyPrayerRecord[];
   saintPrayers: OfflineSaintPrayerRecord[];
@@ -292,6 +294,10 @@ function normalizeOfflinePack(
     version: 1,
     userId: raw.userId,
     syncedAt: raw.syncedAt,
+    ...(typeof raw.etag === 'string' || raw.etag === null ? { etag: raw.etag } : {}),
+    ...(typeof raw.lastCheckedAt === 'number' && Number.isFinite(raw.lastCheckedAt)
+      ? { lastCheckedAt: raw.lastCheckedAt }
+      : {}),
     saints: Array.isArray(raw.saints) ? raw.saints : [],
     dailyPrayers: Array.isArray(raw.dailyPrayers) ? raw.dailyPrayers : [],
     saintPrayers: Array.isArray(raw.saintPrayers) ? raw.saintPrayers : [],
@@ -387,6 +393,44 @@ export async function saveOfflinePack(pack: OfflinePackPayload): Promise<void> {
     [PACK_STORE_NAME],
     (tx) => {
       tx.objectStore(PACK_STORE_NAME).put(normalized, PACK_CURRENT_KEY);
+    },
+    undefined,
+  );
+}
+
+export async function updateOfflinePackSyncMeta(meta: {
+  etag?: string | null;
+  lastCheckedAt: number;
+}): Promise<void> {
+  await withOfflineDb<void>(
+    'readwrite',
+    [PACK_STORE_NAME],
+    (tx) => {
+      const store = tx.objectStore(PACK_STORE_NAME);
+      const req = store.get(PACK_CURRENT_KEY);
+      req.onsuccess = () => {
+        const currentPack = req.result as
+          | (Partial<OfflinePackPayload> &
+              Pick<OfflinePackPayload, 'version' | 'userId' | 'syncedAt'>)
+          | undefined;
+        if (!currentPack || currentPack.version !== 1) return;
+
+        const nextEtag =
+          meta.etag !== undefined
+            ? meta.etag
+            : typeof currentPack.etag === 'string' || currentPack.etag === null
+              ? currentPack.etag
+              : undefined;
+
+        store.put(
+          {
+            ...currentPack,
+            ...(nextEtag !== undefined ? { etag: nextEtag } : {}),
+            lastCheckedAt: meta.lastCheckedAt,
+          },
+          PACK_CURRENT_KEY,
+        );
+      };
     },
     undefined,
   );

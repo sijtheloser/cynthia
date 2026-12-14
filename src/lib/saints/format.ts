@@ -81,6 +81,24 @@ export function formatFeastLabel(month: number, day: number): string {
   return monthName ? `${monthName} ${day}` : '';
 }
 
+const UUID_PORTRAIT_PATH_PATTERN =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jpg$/i;
+
+export function toPortraitThumbPath(portraitPath: string | null | undefined): string | null {
+  const cleanPath = portraitPath?.trim().replace(/^\/+/, '');
+  if (!cleanPath) return null;
+  const match = UUID_PORTRAIT_PATH_PATTERN.exec(cleanPath);
+  if (!match) return null;
+  return `${match[1]}-thumb.jpg`;
+}
+
+export function getPortraitStoragePaths(portraitPath: string | null | undefined): string[] {
+  const cleanPath = portraitPath?.trim().replace(/^\/+/, '');
+  if (!cleanPath) return [];
+  const thumbPath = toPortraitThumbPath(cleanPath);
+  return thumbPath ? [cleanPath, thumbPath] : [cleanPath];
+}
+
 export function matchesFeastQuery(feastMonth: number, feastDay: number, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;

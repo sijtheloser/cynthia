@@ -14,7 +14,7 @@ export default async function AdminSaintsPage() {
     supabase
       .from('saints')
       .select(
-        'id, slug, name, subtitle, feast_month, feast_day, rank, patron_of, status, published_at, portrait_path, portrait_pos_x, portrait_pos_y, tint_primary, tint_secondary, updated_at',
+        'id, slug, name, subtitle, feast_month, feast_day, rank, patron_of, status, published_at, portrait_path, portrait_pos_x, portrait_pos_y, portrait_has_thumb, tint_primary, tint_secondary, updated_at',
       )
       .order('feast_month', { ascending: true })
       .order('feast_day', { ascending: true })

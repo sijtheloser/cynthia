@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
-import { formatFeastLabel, matchesFeastQuery } from '@/lib/saints/format';
+import { buildSaintSearchIndex, filterIndexedSaints } from '@/lib/saints/catalog-helpers';
+import { formatFeastLabel } from '@/lib/saints/format';
 
 export interface AdminSaintListItem {
   id: string;
@@ -19,6 +20,7 @@ export interface AdminSaintListItem {
   portrait_path: string | null;
   portrait_pos_x: number;
   portrait_pos_y: number;
+  portrait_has_thumb?: boolean;
   tint_primary: string;
   tint_secondary: string;
   updated_at: string;
@@ -50,19 +52,14 @@ const MONTH_OPTIONS = [
   { value: '12', label: 'Dec' },
 ] as const;
 
-function normalizeSearchText(value: string): string {
-  return value
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
-
 export function AdminSaintsListClient({ saints }: AdminSaintsListClientProps) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [monthFilter, setMonthFilter] = useState<number | null>(null);
   const [missingPortraitOnly, setMissingPortraitOnly] = useState(false);
   const [visibleCount, setVisibleCount] = useState(ADMIN_SAINTS_PAGE_SIZE);
+  const deferredQuery = useDeferredValue(query);
+  const indexedSaints = useMemo(() => buildSaintSearchIndex(saints), [saints]);
 
   const counts = useMemo(() => {
     let published = 0;
@@ -86,46 +83,24 @@ export function AdminSaintsListClient({ saints }: AdminSaintsListClientProps) {
     };
   }, [saints]);
 
-  const filteredSaints = useMemo(() => {
-    const cleanQuery = query.trim();
-    const normalizedQuery = cleanQuery ? normalizeSearchText(cleanQuery) : '';
-
-    return saints.filter((saint) => {
-      if (statusFilter !== 'all' && saint.status !== statusFilter) {
-        return false;
-      }
-
-      if (monthFilter !== null && saint.feast_month !== monthFilter) {
-        return false;
-      }
-
-      if (missingPortraitOnly && saint.portrait_path !== null) {
-        return false;
-      }
-
-      if (!normalizedQuery) {
-        return true;
-      }
-
-      if (normalizeSearchText(saint.name).includes(normalizedQuery)) {
-        return true;
-      }
-
-      if (normalizeSearchText(saint.slug).includes(normalizedQuery)) {
-        return true;
-      }
-
-      if (saint.subtitle && normalizeSearchText(saint.subtitle).includes(normalizedQuery)) {
-        return true;
-      }
-
-      if (saint.patron_of.some((tag) => normalizeSearchText(tag).includes(normalizedQuery))) {
-        return true;
-      }
-
-      return matchesFeastQuery(saint.feast_month, saint.feast_day, cleanQuery);
-    });
-  }, [saints, query, statusFilter, monthFilter, missingPortraitOnly]);
+  const filteredSaints = useMemo(
+    () =>
+      filterIndexedSaints(indexedSaints, {
+        query: deferredQuery,
+        month: monthFilter,
+        includeSlug: true,
+        predicate: (saint) => {
+          if (statusFilter !== 'all' && saint.status !== statusFilter) {
+            return false;
+          }
+          if (missingPortraitOnly && saint.portrait_path !== null) {
+            return false;
+          }
+          return true;
+        },
+      }),
+    [indexedSaints, deferredQuery, statusFilter, monthFilter, missingPortraitOnly],
+  );
 
   const visibleSaints = useMemo(
     () => filteredSaints.slice(0, visibleCount),
@@ -317,6 +292,8 @@ export function AdminSaintsListClient({ saints }: AdminSaintsListClientProps) {
                     portraitPosY={saint.portrait_pos_y}
                     tintPrimary={saint.tint_primary}
                     tintSecondary={saint.tint_secondary}
+                    size="thumb"
+                    portraitHasThumb={saint.portrait_has_thumb === true}
                     className="h-24 w-20 shrink-0 rounded-2xl border"
                     monogramClassName="text-3xl"
                   />

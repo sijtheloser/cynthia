@@ -299,7 +299,7 @@ describe('NovenaTracker in standalone mode', () => {
     expect(intentionInput.value).toBe('');
     expect(screen.queryByRole('button', { name: 'Reset days' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove novena' })).not.toBeInTheDocument();
-    expect(mockRouterRefresh).toHaveBeenCalledTimes(4);
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
   });
 
   it('queues standalone_novena_day mutation offline without calling the server action', async () => {
@@ -555,7 +555,7 @@ describe('GET /api/offline-pack pagination & applyQueuedMutationsToPack standalo
     });
 
     const { GET } = await import('@/app/api/offline-pack/route');
-    const response = await GET();
+    const response = await GET(new Request('https://saintly.app/api/offline-pack'));
     const payload = (await response.json()) as OfflinePackPayload;
 
     expect(response.status).toBe(200);

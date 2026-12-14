@@ -1,13 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { toggleSaintFavouriteAction } from '@/app/(reader)/saints/actions';
 import { useOfflineSyncContext } from '@/components/reader/OfflineSyncProvider';
 import { QuoteCardModal } from '@/components/reader/QuoteCardModal';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
 import { enqueueOfflineMutation } from '@/lib/offline/idb';
+import { dispatchFavouriteDelta } from '@/lib/saints/favourite-events';
 import { formatFeastLabel } from '@/lib/saints/format';
 import type { SaintDetailData } from '@/lib/saints/queries';
 
@@ -27,18 +27,34 @@ function isSafeHttpsUrl(raw: string | null | undefined): string | null {
 }
 
 export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
-  const router = useRouter();
   const { userId } = useOfflineSyncContext();
   const { saint, prayers, novena, completedDays, commonPrayers } = detail;
+  const hasPrayersOrNovena = prayers.length > 0 || Boolean(novena);
 
   const messageQuote = saint.message_quote?.trim() || null;
   const messageSource = saint.message_source?.trim() || null;
 
+  const [currentTab, setCurrentTab] = useState<'story' | 'prayers'>(activeTab);
   const [saved, setSaved] = useState(detail.isFavourite);
   const [savingFav, setSavingFav] = useState(false);
   const [quoteModalOpen, setQuoteModalOpen] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setCurrentTab(activeTab);
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!hasPrayersOrNovena) return;
+    function handlePopState() {
+      setCurrentTab(window.location.pathname.endsWith('/prayers') ? 'prayers' : 'story');
+    }
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [hasPrayersOrNovena]);
 
   useEffect(() => {
     setSaved(detail.isFavourite);
@@ -62,11 +78,36 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
     }, 3000);
   }
 
+  function handleTabLinkClick(
+    event: MouseEvent<HTMLAnchorElement>,
+    nextTab: 'story' | 'prayers',
+    targetHref: string,
+  ) {
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.defaultPrevented
+    ) {
+      return;
+    }
+    event.preventDefault();
+    setCurrentTab(nextTab);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(window.history.state, '', targetHref);
+    }
+  }
+
   async function handleToggleFavourite() {
     if (savingFav) return;
     const nextSaved = !saved;
+    const optimisticDelta: 1 | -1 = nextSaved ? 1 : -1;
+    const rollbackDelta: 1 | -1 = nextSaved ? -1 : 1;
     const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
     setSaved(nextSaved);
+    dispatchFavouriteDelta(optimisticDelta);
     setSavingFav(true);
 
     if (isOfflineNow && userId) {
@@ -81,6 +122,7 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
         announceStatus('Saved offline — will sync when connected.');
       } catch {
         setSaved(!nextSaved);
+        dispatchFavouriteDelta(rollbackDelta);
         announceStatus('Could not update favourites. Please try again.');
       } finally {
         setSavingFav(false);
@@ -96,13 +138,16 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
 
       if (!result.ok) {
         setSaved(!nextSaved);
+        dispatchFavouriteDelta(rollbackDelta);
         announceStatus(result.error);
         return;
       }
 
       setSaved(result.saved);
+      if (result.saved !== nextSaved) {
+        dispatchFavouriteDelta(rollbackDelta);
+      }
       announceStatus(result.saved ? 'Saved to Favourites' : 'Removed from Favourites');
-      router.refresh();
     } catch (error) {
       if (
         userId &&
@@ -124,6 +169,7 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
         }
       }
       setSaved(!nextSaved);
+      dispatchFavouriteDelta(rollbackDelta);
       announceStatus('Could not update favourites. Please try again.');
     } finally {
       setSavingFav(false);
@@ -173,7 +219,6 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
   const livedText = saint.lived?.trim() || null;
   const honoursText = saint.honours?.trim() || null;
   const patronageItems = saint.patron_of.map((item) => item.trim()).filter(Boolean);
-  const hasPrayersOrNovena = prayers.length > 0 || Boolean(novena);
 
   const backgroundParagraphs = saint.background
     .split(/\n{2,}/)
@@ -401,11 +446,12 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
             <Link
               href={`/saints/${saint.slug}`}
               replace
+              onClick={(event) => handleTabLinkClick(event, 'story', `/saints/${saint.slug}`)}
               role="tab"
-              aria-selected={activeTab === 'story'}
+              aria-selected={currentTab === 'story'}
               className="flex min-h-[44px] items-center justify-center rounded-xl px-3 text-sm font-semibold transition"
               style={
-                activeTab === 'story'
+                currentTab === 'story'
                   ? {
                       background: 'var(--action)',
                       color: 'var(--action-ink)',
@@ -421,11 +467,14 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
             <Link
               href={`/saints/${saint.slug}/prayers`}
               replace
+              onClick={(event) =>
+                handleTabLinkClick(event, 'prayers', `/saints/${saint.slug}/prayers`)
+              }
               role="tab"
-              aria-selected={activeTab === 'prayers'}
+              aria-selected={currentTab === 'prayers'}
               className="flex min-h-[44px] items-center justify-center rounded-xl px-3 text-sm font-semibold transition"
               style={
-                activeTab === 'prayers'
+                currentTab === 'prayers'
                   ? {
                       background: 'var(--action)',
                       color: 'var(--action-ink)',
@@ -441,7 +490,7 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
         ) : null}
 
         {/* Story Panel */}
-        {activeTab === 'story' ? (
+        {currentTab === 'story' ? (
           <div className="space-y-6">
             <article className="space-y-6">
               {backgroundParagraphs.length > 0 ? (
@@ -577,6 +626,9 @@ export function SaintDetailView({ detail, activeTab }: SaintDetailViewProps) {
               {hasPrayersOrNovena ? (
                 <Link
                   href={`/saints/${saint.slug}/prayers`}
+                  onClick={(event) =>
+                    handleTabLinkClick(event, 'prayers', `/saints/${saint.slug}/prayers`)
+                  }
                   className="flex min-h-[44px] w-full items-center justify-center rounded-full px-4 text-sm font-semibold transition active:scale-[0.98]"
                   style={{
                     background: 'var(--action)',

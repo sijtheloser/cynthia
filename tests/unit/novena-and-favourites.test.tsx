@@ -247,7 +247,7 @@ describe('NovenaTracker', () => {
     expect(screen.getByText('0 of 9 days prayed')).toBeInTheDocument();
     expect(textarea.value).toBe('For my family');
     expect(screen.getByRole('button', { name: 'Day 1' })).toHaveAttribute('aria-pressed', 'true');
-    expect(mockRouterRefresh).toHaveBeenCalledTimes(1);
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
   });
 
   it('Remove novena deletes progress and clears both completed days and private intention', async () => {
@@ -283,7 +283,7 @@ describe('NovenaTracker', () => {
     expect(textarea.value).toBe('');
     expect(screen.queryByRole('button', { name: 'Reset days' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove novena' })).not.toBeInTheDocument();
-    expect(mockRouterRefresh).toHaveBeenCalledTimes(1);
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
   });
 
   it('adjusts reader text scale, persists to localStorage, and updates via Server Action', async () => {
@@ -392,7 +392,7 @@ describe('FavouriteButton and FavouriteSaintCard', () => {
     cleanup();
   });
 
-  it('calls toggleFavouriteAction and router.refresh(), and rolls back on failure', async () => {
+  it('calls toggleFavouriteAction without redundant router.refresh(), updates optimistically, and rolls back on failure', async () => {
     render(
       <FavouriteButton
         saintId={SAINT_ID}
@@ -414,7 +414,7 @@ describe('FavouriteButton and FavouriteSaintCard', () => {
         saintSlug: 'joseph',
       });
     });
-    expect(mockRouterRefresh).toHaveBeenCalledTimes(1);
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Save Saint Joseph to favourites' })).toHaveAttribute(
       'aria-pressed',
       'false',
@@ -430,6 +430,7 @@ describe('FavouriteButton and FavouriteSaintCard', () => {
       'aria-pressed',
       'false',
     );
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
   });
 
   it('omits Pray link when hasPrayersOrNovena is false and renders it when true', () => {

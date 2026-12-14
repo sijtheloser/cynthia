@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth/guards';
+import { getPortraitStoragePaths, toPortraitThumbPath } from '@/lib/saints/format';
 import {
   detectSupportedImageFormat,
   MAX_PORTRAIT_UPLOAD_BYTES,
@@ -93,6 +94,8 @@ export async function uploadPortraitAction(formData: FormData): Promise<UploadPo
   }
 
   const portraitPath = `${randomUUID().toLowerCase()}.jpg`;
+  const thumbPath = toPortraitThumbPath(portraitPath);
+
   const { error: uploadError } = await supabase.storage
     .from('saint-portraits')
     .upload(portraitPath, normalized.jpegBuffer, {
@@ -106,6 +109,27 @@ export async function uploadPortraitAction(formData: FormData): Promise<UploadPo
     return { ok: false, error: 'Could not upload portrait. Please try again.' };
   }
 
+  if (thumbPath) {
+    const { error: thumbUploadError } = await supabase.storage
+      .from('saint-portraits')
+      .upload(thumbPath, normalized.thumbBuffer, {
+        contentType: 'image/jpeg',
+        upsert: false,
+        cacheControl: '31536000',
+      });
+
+    if (thumbUploadError) {
+      console.error('uploadPortraitAction thumb storage upload failed', thumbUploadError.message);
+      const { error: rollbackError } = await supabase.storage
+        .from('saint-portraits')
+        .remove([portraitPath]);
+      if (rollbackError) {
+        console.error('uploadPortraitAction hero rollback failed', rollbackError.message);
+      }
+      return { ok: false, error: 'Could not upload portrait. Please try again.' };
+    }
+  }
+
   if (previousPortraitPath && previousPortraitPath.toLowerCase() !== portraitPath.toLowerCase()) {
     const { data: referencedSaint, error: lookupError } = await supabase
       .from('saints')
@@ -117,11 +141,14 @@ export async function uploadPortraitAction(formData: FormData): Promise<UploadPo
     if (lookupError) {
       console.error('uploadPortraitAction previous portrait lookup failed', lookupError.code);
     } else if (!referencedSaint) {
-      const { error: removeError } = await supabase.storage
-        .from('saint-portraits')
-        .remove([previousPortraitPath]);
-      if (removeError) {
-        console.error('uploadPortraitAction orphan cleanup failed', removeError.message);
+      const pathsToRemove = getPortraitStoragePaths(previousPortraitPath);
+      if (pathsToRemove.length > 0) {
+        const { error: removeError } = await supabase.storage
+          .from('saint-portraits')
+          .remove(pathsToRemove);
+        if (removeError) {
+          console.error('uploadPortraitAction orphan cleanup failed', removeError.message);
+        }
       }
     }
   }
@@ -166,9 +193,10 @@ export async function cleanupOrphanPortraitAction(
     return { ok: true, deleted: false };
   }
 
+  const pathsToRemove = getPortraitStoragePaths(portraitPath);
   const { error: removeError } = await supabase.storage
     .from('saint-portraits')
-    .remove([portraitPath]);
+    .remove(pathsToRemove);
 
   if (removeError) {
     console.error('cleanupOrphanPortraitAction storage remove failed', removeError.message);

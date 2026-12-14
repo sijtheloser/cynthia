@@ -18,6 +18,7 @@ import {
   readOfflinePack,
   removeQueuedMutation,
   saveOfflinePack,
+  updateOfflinePackSyncMeta,
   type OfflinePackPayload,
 } from '@/lib/offline/idb';
 import {
@@ -26,7 +27,18 @@ import {
   USER_STORAGE_KEY_PREFIX,
   purgeClientSessionData,
 } from '@/lib/offline/purge';
+import {
+  resolveLocalCalendarParts,
+  selectSaintOfTheDay,
+  type CalendarDateParts,
+} from '@/lib/saints/rotation';
 import { createBrowserSupabaseClient } from '@/lib/supabase/client';
+
+export const OFFLINE_PACK_SYNC_COOLDOWN_MS = 20 * 60 * 1000;
+export const FIRST_SYNC_IDLE_TIMEOUT_MS = 1500;
+const REPEAT_SYNC_IDLE_TIMEOUT_MS = 5000;
+const REPEAT_SYNC_FALLBACK_DELAY_MS = 500;
+const MAX_WARMED_PORTRAITS = 20;
 
 export type ReplayFavouriteFn = (input: {
   saintId: string;
@@ -78,6 +90,57 @@ export function useOfflineSyncContext(): OfflineSyncContextValue {
 
 const CORE_WARM_ROUTES = ['/', '/saints', '/prayers', '/favourites'] as const;
 
+type IdleSchedulerWindow = Window & {
+  requestIdleCallback?: (
+    callback: IdleRequestCallback,
+    options?: IdleRequestOptions,
+  ) => number;
+  cancelIdleCallback?: (handle: number) => void;
+};
+
+function getLocalDateParts(): CalendarDateParts {
+  let timeZone: string | undefined;
+  try {
+    timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    timeZone = undefined;
+  }
+  const localNow = resolveLocalCalendarParts(timeZone);
+  return {
+    year: localNow.year,
+    month: localNow.month,
+    day: localNow.day,
+  };
+}
+
+function scheduleIdleTask(
+  callback: () => void,
+  idleTimeoutMs: number,
+  fallbackDelayMs: number,
+): () => void {
+  if (typeof window !== 'undefined') {
+    const win = window as IdleSchedulerWindow;
+    if (typeof win.requestIdleCallback === 'function') {
+      const handle = win.requestIdleCallback(
+        () => {
+          callback();
+        },
+        { timeout: idleTimeoutMs },
+      );
+      return () => {
+        if (typeof win.cancelIdleCallback === 'function') {
+          win.cancelIdleCallback(handle);
+        }
+      };
+    }
+  }
+
+  const timer = setTimeout(callback, fallbackDelayMs);
+  return () => {
+    clearTimeout(timer);
+  };
+}
+
 async function hasAnyStaleClientSessionData(): Promise<boolean> {
   if (typeof localStorage !== 'undefined') {
     try {
@@ -128,13 +191,20 @@ async function warmReaderRoutesAndPortraits(
     }
   }
 
+  const todaySelection = selectSaintOfTheDay(pack.saints, getLocalDateParts());
+  const favouriteSet = new Set(pack.favouriteSaintIds);
+  const targetSaints = [
+    ...(todaySelection ? [todaySelection.saint, ...todaySelection.coFeastSaints] : []),
+    ...pack.saints.filter((saint) => favouriteSet.has(saint.id)),
+  ];
+
   const portraitUrls = Array.from(
     new Set(
-      pack.saints
+      targetSaints
         .map((saint) => getSaintPortraitUrl(saint.portrait_path))
         .filter((url): url is string => Boolean(url)),
     ),
-  ).slice(0, 60);
+  ).slice(0, MAX_WARMED_PORTRAITS);
 
   for (let i = 0; i < portraitUrls.length; i += 3) {
     if (signal?.aborted || navigator.onLine === false) return;
@@ -157,12 +227,19 @@ export function OfflineSyncProvider({
   const router = useRouter();
   const [isOnline, setIsOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
-  const [syncing, setSyncing] = useState(false);
+  const [flushingQueue, setFlushingQueue] = useState(false);
   const [syncedBannerVisible, setSyncedBannerVisible] = useState(false);
 
   const syncingRef = useRef(false);
+  const signedOutRef = useRef(false);
   const syncAbortRef = useRef<AbortController | null>(null);
+  const scheduledSyncCancelRef = useRef<(() => void) | null>(null);
   const syncedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelScheduledPackSync = useCallback(() => {
+    scheduledSyncCancelRef.current?.();
+    scheduledSyncCancelRef.current = null;
+  }, []);
 
   const refreshPendingCount = useCallback(async () => {
     if (!userId) {
@@ -183,118 +260,222 @@ export function OfflineSyncProvider({
     }, 5000);
   }, []);
 
-  const syncUserOfflineState = useCallback(async () => {
-    if (!userId || syncingRef.current) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      await refreshPendingCount();
-      return;
-    }
+  const fetchAndStoreOfflinePack = useCallback(
+    async (options: { existingPack: OfflinePackPayload | null; bypassCooldown: boolean }) => {
+      if (!userId || signedOutRef.current) return;
+      if (typeof fetch !== 'function') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
-    syncingRef.current = true;
-    setSyncing(true);
+      syncAbortRef.current?.abort();
+      const controller = new AbortController();
+      syncAbortRef.current = controller;
 
-    try {
-      const queued = await listQueuedMutations(userId);
-      let flushedCount = 0;
-
-      if (queued.length > 0) {
-        let favFn = replayFavourite;
-        let novenaFn = replayNovenaDay;
-        let standaloneNovenaFn = replayStandaloneNovenaDay;
-
-        if (!favFn || !novenaFn || !standaloneNovenaFn) {
-          const actionsModule = await import('@/lib/saints/user-actions');
-          favFn = favFn ?? actionsModule.toggleFavouriteAction;
-          novenaFn = novenaFn ?? actionsModule.toggleNovenaDayAction;
-          standaloneNovenaFn =
-            standaloneNovenaFn ?? actionsModule.toggleStandaloneNovenaDayAction;
-        }
-
-        for (const item of queued) {
-          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-            break;
-          }
-
-          try {
-            const result =
-              item.kind === 'favourite'
-                ? await favFn({
-                    saintId: item.saintId,
-                    saintSlug: item.saintSlug,
-                    desiredSaved: item.desiredSaved,
-                  })
-                : item.kind === 'standalone_novena_day'
-                  ? await standaloneNovenaFn({
-                      novenaId: item.novenaId,
-                      novenaSlug: item.novenaSlug,
-                      dayIndex: item.dayIndex,
-                      completed: item.completed,
-                    })
-                  : await novenaFn({
-                      saintId: item.saintId,
-                      saintSlug: item.saintSlug,
-                      dayIndex: item.dayIndex,
-                      completed: item.completed,
-                    });
-
-            if (result.ok) {
-              await removeQueuedMutation(item.id);
-              flushedCount += 1;
-            } else {
-              break;
-            }
-          } catch {
-            break;
-          }
-        }
+      const headers: Record<string, string> = {};
+      if (!options.bypassCooldown && options.existingPack?.etag) {
+        headers['If-None-Match'] = options.existingPack.etag;
       }
 
-      await refreshPendingCount();
+      try {
+        const response = await fetch('/api/offline-pack', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers,
+          signal: controller.signal,
+        });
 
-      if (flushedCount > 0) {
-        showSyncedNotice();
-        router.refresh();
-      }
+        if (controller.signal.aborted || signedOutRef.current) return;
+        if (response.headers.get('X-Saintly-Auth') !== 'authenticated') return;
 
-      if (typeof fetch === 'function' && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-        syncAbortRef.current?.abort();
-        const controller = new AbortController();
-        syncAbortRef.current = controller;
-
-        try {
-          const response = await fetch('/api/offline-pack', {
-            credentials: 'same-origin',
-            cache: 'no-store',
-            signal: controller.signal,
+        if (response.status === 304) {
+          await updateOfflinePackSyncMeta({
+            etag: response.headers.get('ETag') ?? options.existingPack?.etag ?? null,
+            lastCheckedAt: Date.now(),
           });
+          return;
+        }
+
+        if (response.ok) {
+          const pack = (await response.json()) as OfflinePackPayload;
           if (
             !controller.signal.aborted &&
-            response.ok &&
-            response.headers.get('X-Saintly-Auth') === 'authenticated'
+            !signedOutRef.current &&
+            pack &&
+            pack.version === 1 &&
+            pack.userId === userId
           ) {
-            const pack = (await response.json()) as OfflinePackPayload;
-            if (!controller.signal.aborted && pack && pack.version === 1 && pack.userId === userId) {
-              await saveOfflinePack(pack);
-              void warmReaderRoutesAndPortraits(pack, controller.signal);
+            const enrichedPack: OfflinePackPayload = {
+              ...pack,
+              etag: response.headers.get('ETag') ?? pack.etag ?? null,
+              lastCheckedAt: Date.now(),
+            };
+            await saveOfflinePack(enrichedPack);
+            if (!controller.signal.aborted && !signedOutRef.current) {
+              void warmReaderRoutesAndPortraits(enrichedPack, controller.signal);
             }
           }
-        } catch {
-          // Ignore transient network errors or aborts when syncing offline snapshot.
         }
+      } catch {
+        // Ignore transient network errors or aborts when syncing offline snapshot.
       }
-    } finally {
-      syncingRef.current = false;
-      setSyncing(false);
-    }
-  }, [
-    refreshPendingCount,
-    replayFavourite,
-    replayNovenaDay,
-    replayStandaloneNovenaDay,
-    router,
-    showSyncedNotice,
-    userId,
-  ]);
+    },
+    [userId],
+  );
+
+  const schedulePackSync = useCallback(
+    (options: {
+      existingPack: OfflinePackPayload | null;
+      idleTimeoutMs: number;
+      fallbackDelayMs: number;
+    }) => {
+      cancelScheduledPackSync();
+      scheduledSyncCancelRef.current = scheduleIdleTask(
+        () => {
+          scheduledSyncCancelRef.current = null;
+          void fetchAndStoreOfflinePack({
+            existingPack: options.existingPack,
+            bypassCooldown: false,
+          });
+        },
+        options.idleTimeoutMs,
+        options.fallbackDelayMs,
+      );
+    },
+    [cancelScheduledPackSync, fetchAndStoreOfflinePack],
+  );
+
+  const syncUserOfflineState = useCallback(
+    async (options?: { preloadedPack?: OfflinePackPayload | null }) => {
+      if (!userId || syncingRef.current || signedOutRef.current) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        await refreshPendingCount();
+        return;
+      }
+
+      syncingRef.current = true;
+
+      try {
+        const queued = await listQueuedMutations(userId);
+        let flushedCount = 0;
+
+        if (queued.length > 0) {
+          cancelScheduledPackSync();
+          setFlushingQueue(true);
+
+          try {
+            let favFn = replayFavourite;
+            let novenaFn = replayNovenaDay;
+            let standaloneNovenaFn = replayStandaloneNovenaDay;
+
+            if (!favFn || !novenaFn || !standaloneNovenaFn) {
+              const actionsModule = await import('@/lib/saints/user-actions');
+              favFn = favFn ?? actionsModule.toggleFavouriteAction;
+              novenaFn = novenaFn ?? actionsModule.toggleNovenaDayAction;
+              standaloneNovenaFn =
+                standaloneNovenaFn ?? actionsModule.toggleStandaloneNovenaDayAction;
+            }
+
+            for (const item of queued) {
+              if (
+                signedOutRef.current ||
+                (typeof navigator !== 'undefined' && navigator.onLine === false)
+              ) {
+                break;
+              }
+
+              try {
+                const result =
+                  item.kind === 'favourite'
+                    ? await favFn({
+                        saintId: item.saintId,
+                        saintSlug: item.saintSlug,
+                        desiredSaved: item.desiredSaved,
+                      })
+                    : item.kind === 'standalone_novena_day'
+                      ? await standaloneNovenaFn({
+                          novenaId: item.novenaId,
+                          novenaSlug: item.novenaSlug,
+                          dayIndex: item.dayIndex,
+                          completed: item.completed,
+                        })
+                      : await novenaFn({
+                          saintId: item.saintId,
+                          saintSlug: item.saintSlug,
+                          dayIndex: item.dayIndex,
+                          completed: item.completed,
+                        });
+
+                if (result.ok) {
+                  await removeQueuedMutation(item.id);
+                  flushedCount += 1;
+                } else {
+                  break;
+                }
+              } catch {
+                break;
+              }
+            }
+          } finally {
+            setFlushingQueue(false);
+          }
+
+          await refreshPendingCount();
+
+          if (flushedCount > 0 && !signedOutRef.current) {
+            showSyncedNotice();
+            router.refresh();
+            await fetchAndStoreOfflinePack({
+              existingPack: null,
+              bypassCooldown: true,
+            });
+          }
+          return;
+        }
+
+        await refreshPendingCount();
+        if (signedOutRef.current) return;
+
+        const rawPack =
+          options?.preloadedPack !== undefined ? options.preloadedPack : await readOfflinePack();
+        if (signedOutRef.current) return;
+
+        const existingPack = rawPack && rawPack.userId === userId ? rawPack : null;
+
+        if (!existingPack) {
+          schedulePackSync({
+            existingPack: null,
+            idleTimeoutMs: FIRST_SYNC_IDLE_TIMEOUT_MS,
+            fallbackDelayMs: 0,
+          });
+          return;
+        }
+
+        const lastChecked = existingPack.lastCheckedAt ?? (Date.parse(existingPack.syncedAt) || 0);
+        if (Date.now() - lastChecked < OFFLINE_PACK_SYNC_COOLDOWN_MS) {
+          return;
+        }
+
+        schedulePackSync({
+          existingPack,
+          idleTimeoutMs: REPEAT_SYNC_IDLE_TIMEOUT_MS,
+          fallbackDelayMs: REPEAT_SYNC_FALLBACK_DELAY_MS,
+        });
+      } finally {
+        syncingRef.current = false;
+      }
+    },
+    [
+      cancelScheduledPackSync,
+      fetchAndStoreOfflinePack,
+      refreshPendingCount,
+      replayFavourite,
+      replayNovenaDay,
+      replayStandaloneNovenaDay,
+      router,
+      schedulePackSync,
+      showSyncedNotice,
+      userId,
+    ],
+  );
 
   useEffect(() => {
     if (
@@ -309,6 +490,8 @@ export function OfflineSyncProvider({
   }, []);
 
   useEffect(() => {
+    signedOutRef.current = false;
+
     if (typeof navigator !== 'undefined') {
       setIsOnline(navigator.onLine !== false);
     }
@@ -345,7 +528,7 @@ export function OfflineSyncProvider({
         await purgeClientSessionData();
       }
 
-      if (cancelled) return;
+      if (cancelled || signedOutRef.current) return;
 
       if (typeof localStorage !== 'undefined') {
         try {
@@ -356,8 +539,12 @@ export function OfflineSyncProvider({
       }
 
       await refreshPendingCount();
-      if (!cancelled && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-        await syncUserOfflineState();
+      if (
+        !cancelled &&
+        !signedOutRef.current &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false)
+      ) {
+        await syncUserOfflineState({ preloadedPack: userChanged ? null : existingPack });
       }
     }
 
@@ -374,6 +561,8 @@ export function OfflineSyncProvider({
             event === 'SIGNED_OUT' ||
             (userId !== null && sessionUserId !== null && sessionUserId !== userId)
           ) {
+            signedOutRef.current = true;
+            cancelScheduledPackSync();
             syncAbortRef.current?.abort();
             void purgeClientSessionData();
           }
@@ -386,10 +575,11 @@ export function OfflineSyncProvider({
 
     return () => {
       cancelled = true;
+      cancelScheduledPackSync();
       syncAbortRef.current?.abort();
       unsubscribeAuth?.();
     };
-  }, [refreshPendingCount, syncUserOfflineState, userId]);
+  }, [cancelScheduledPackSync, refreshPendingCount, syncUserOfflineState, userId]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -429,16 +619,16 @@ export function OfflineSyncProvider({
       userId,
       isOnline,
       pendingCount,
-      syncing,
+      syncing: flushingQueue,
     }),
-    [isOnline, pendingCount, syncing, userId],
+    [flushingQueue, isOnline, pendingCount, userId],
   );
 
   let statusLabel: string | null = null;
   if (!isOnline) {
     statusLabel =
       pendingCount > 0 ? `Offline reading mode · ${pendingCount} queued` : 'Offline reading mode';
-  } else if (syncing) {
+  } else if (flushingQueue) {
     statusLabel = 'Syncing offline changes…';
   } else if (pendingCount > 0) {
     statusLabel = `${pendingCount} offline ${pendingCount === 1 ? 'change' : 'changes'} pending`;
@@ -464,7 +654,7 @@ export function OfflineSyncProvider({
             }}
           >
             <span>{statusLabel}</span>
-            {syncedBannerVisible && isOnline && !syncing && pendingCount === 0 ? (
+            {syncedBannerVisible && isOnline && !flushingQueue && pendingCount === 0 ? (
               <button
                 type="button"
                 onClick={() => setSyncedBannerVisible(false)}

@@ -521,6 +521,8 @@ export default async function TodayPage({ searchParams }: TodayPageProps) {
                       portraitPosY={saint.portrait_pos_y}
                       tintPrimary={saint.tint_primary}
                       tintSecondary={saint.tint_secondary}
+                      size="thumb"
+                      portraitHasThumb={saint.portrait_has_thumb === true}
                       className="h-14 w-14 shrink-0 rounded-2xl"
                       monogramClassName="text-2xl"
                     />

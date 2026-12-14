@@ -867,7 +867,7 @@ describe('Link prefetch behavior', () => {
     const todayMock = createTodayMockSupabase({ heroTeaser: 'Guardian of the Holy Family.' });
     mockCreateServerSupabaseClient.mockResolvedValue(todayMock.supabase);
     mockCookies.mockResolvedValue({ get: () => undefined });
-    const { default: TodayPage } = await import('@/app/(reader)/page');
+    const { default: TodayPage } = await import('@/app/(reader)/(today)/page');
     const todayElement = await TodayPage({
       searchParams: Promise.resolve({ date: '2026-03-19' }),
     });

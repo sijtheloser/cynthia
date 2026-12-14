@@ -5,11 +5,15 @@ import {
   clampRgbToMaxLuminance,
   detectSupportedImageFormat,
   extractDarkClampedTintsFromImage,
+  generatePortraitThumbnailBuffer,
   getRelativeLuminance,
+  MAX_PORTRAIT_HERO_PX,
+  MAX_PORTRAIT_THUMB_PX,
   MAX_PORTRAIT_UPLOAD_BYTES,
   normalizePortraitBuffer,
   PORTRAIT_PATH_PATTERN,
 } from '@/lib/saints/tint';
+import { toPortraitThumbPath } from '@/lib/saints/format';
 
 const mockRequireAdmin = vi.fn();
 const mockRevalidatePath = vi.fn();
@@ -126,8 +130,8 @@ describe('clampRgbToMaxLuminance & extractDarkClampedTintsFromImage', () => {
   });
 });
 
-describe('normalizePortraitBuffer', () => {
-  it('resizes to <= 1600px, outputs baseline JPEG, and strips EXIF metadata', async () => {
+describe('normalizePortraitBuffer & generatePortraitThumbnailBuffer', () => {
+  it('resizes hero to <= 960px and thumbnail to <= 256px baseline JPEGs, and strips EXIF metadata', async () => {
     const inputWithExif = await sharp({
       create: {
         width: 2200,
@@ -151,16 +155,34 @@ describe('normalizePortraitBuffer', () => {
 
     const normalized = await normalizePortraitBuffer(inputWithExif);
     const outMeta = await sharp(normalized.jpegBuffer).metadata();
+    const thumbMeta = await sharp(normalized.thumbBuffer).metadata();
+
+    expect(MAX_PORTRAIT_HERO_PX).toBe(960);
+    expect(MAX_PORTRAIT_THUMB_PX).toBe(256);
 
     expect(outMeta.format).toBe('jpeg');
     expect(outMeta.isProgressive).toBe(false);
-    expect(outMeta.width).toBeLessThanOrEqual(1600);
-    expect(outMeta.height).toBeLessThanOrEqual(1600);
+    expect(outMeta.width).toBe(960);
+    expect(outMeta.height).toBeLessThanOrEqual(MAX_PORTRAIT_HERO_PX);
     expect(outMeta.width).toBe(normalized.width);
     expect(outMeta.height).toBe(normalized.height);
     expect(outMeta.exif).toBeUndefined();
+
+    expect(thumbMeta.format).toBe('jpeg');
+    expect(thumbMeta.isProgressive).toBe(false);
+    expect(thumbMeta.width).toBe(256);
+    expect(thumbMeta.height).toBeLessThanOrEqual(MAX_PORTRAIT_THUMB_PX);
+    expect(thumbMeta.exif).toBeUndefined();
+
     expect(normalized.tintPrimary).toMatch(/^#[0-9a-f]{6}$/);
     expect(normalized.tintSecondary).toMatch(/^#[0-9a-f]{6}$/);
+
+    const directThumb = await generatePortraitThumbnailBuffer(inputWithExif);
+    const directThumbMeta = await sharp(directThumb).metadata();
+    expect(directThumbMeta.format).toBe('jpeg');
+    expect(directThumbMeta.isProgressive).toBe(false);
+    expect(directThumbMeta.width).toBe(256);
+    expect(directThumbMeta.height).toBe(209);
   });
 });
 
@@ -245,7 +267,7 @@ describe('uploadPortraitAction & cleanupOrphanPortraitAction', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
-  it('uploads normalized <uuid>.jpg, deletes unreferenced orphan previousPortraitPath, and preserves referenced ones', async () => {
+  it('uploads normalized <uuid>.jpg + <uuid>-thumb.jpg, rolls back hero if thumb upload fails, and dual-deletes unreferenced orphans', async () => {
     const pngBytes = await sharp({
       create: {
         width: 240,
@@ -258,6 +280,7 @@ describe('uploadPortraitAction & cleanupOrphanPortraitAction', () => {
       .toBuffer();
 
     const orphanPrev = '11111111-1111-4111-8111-111111111111.jpg';
+    const orphanPrevThumb = '11111111-1111-4111-8111-111111111111-thumb.jpg';
     const referencedPrev = '22222222-2222-4222-8222-222222222222.jpg';
 
     const mock1 = createMockSupabase({ referencedPaths: [referencedPrev] });
@@ -270,19 +293,37 @@ describe('uploadPortraitAction & cleanupOrphanPortraitAction', () => {
     const res1 = await uploadPortraitAction(form1);
     expect(res1.ok).toBe(true);
     if (res1.ok) {
+      const thumbPath = toPortraitThumbPath(res1.portraitPath);
       expect(res1.portraitPath).toMatch(PORTRAIT_PATH_PATTERN);
+      expect(thumbPath).toBe(res1.portraitPath.replace('.jpg', '-thumb.jpg'));
       expect(res1.portraitUrl).toBe(
         `https://example.supabase.co/storage/v1/object/public/saint-portraits/${res1.portraitPath}`,
       );
       expect(res1.width).toBe(240);
       expect(res1.height).toBe(300);
-      expect(mock1.upload).toHaveBeenCalledWith(
+      expect(mock1.upload).toHaveBeenCalledTimes(2);
+      expect(mock1.upload).toHaveBeenNthCalledWith(
+        1,
         res1.portraitPath,
         expect.any(Buffer),
-        expect.objectContaining({ contentType: 'image/jpeg', upsert: false }),
+        expect.objectContaining({
+          contentType: 'image/jpeg',
+          cacheControl: '31536000',
+          upsert: false,
+        }),
+      );
+      expect(mock1.upload).toHaveBeenNthCalledWith(
+        2,
+        thumbPath,
+        expect.any(Buffer),
+        expect.objectContaining({
+          contentType: 'image/jpeg',
+          cacheControl: '31536000',
+          upsert: false,
+        }),
       );
     }
-    expect(mock1.remove).toHaveBeenCalledWith([orphanPrev]);
+    expect(mock1.remove).toHaveBeenCalledWith([orphanPrev, orphanPrevThumb]);
     expect(mockRevalidatePath).toHaveBeenCalledWith('/admin');
 
     const mock2 = createMockSupabase({ referencedPaths: [referencedPrev] });
@@ -296,6 +337,30 @@ describe('uploadPortraitAction & cleanupOrphanPortraitAction', () => {
     expect(res2.ok).toBe(true);
     expect(mock2.remove).not.toHaveBeenCalled();
 
+    const mockRollback = createMockSupabase();
+    mockRollback.upload
+      .mockResolvedValueOnce({ error: null })
+      .mockResolvedValueOnce({ error: { message: 'thumb upload failed' } as unknown as null });
+    mockRequireAdmin.mockResolvedValueOnce({
+      supabase: mockRollback.supabase,
+      user: { id: 'admin-1' },
+    });
+
+    const formRollback = new FormData();
+    formRollback.set(
+      'file',
+      new File([new Uint8Array(pngBytes)], 'saint.png', { type: 'image/png' }),
+    );
+    const resRollback = await uploadPortraitAction(formRollback);
+    expect(resRollback).toEqual({
+      ok: false,
+      error: 'Could not upload portrait. Please try again.',
+    });
+    expect(mockRollback.remove).toHaveBeenCalledTimes(1);
+    const rolledBackPaths = (mockRollback.remove.mock.calls as unknown[][])[0]?.[0] as string[];
+    expect(rolledBackPaths).toHaveLength(1);
+    expect(rolledBackPaths[0]).toMatch(PORTRAIT_PATH_PATTERN);
+
     const mock3 = createMockSupabase({ referencedPaths: [referencedPrev] });
     mockRequireAdmin.mockResolvedValue({ supabase: mock3.supabase, user: { id: 'admin-1' } });
 
@@ -305,6 +370,6 @@ describe('uploadPortraitAction & cleanupOrphanPortraitAction', () => {
 
     const doCleanup = await cleanupOrphanPortraitAction({ portraitPath: orphanPrev });
     expect(doCleanup).toEqual({ ok: true, deleted: true });
-    expect(mock3.remove).toHaveBeenCalledWith([orphanPrev]);
+    expect(mock3.remove).toHaveBeenCalledWith([orphanPrev, orphanPrevThumb]);
   });
 });
