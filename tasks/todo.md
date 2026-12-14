@@ -627,11 +627,11 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 32: Instant Navigation (`loading.tsx`, `staleTimes`), Local Story/Prayers Tab Switch & Optimistic Novena/Favourite UX (Phase 3)
 **Description:** Add lightweight `loading.tsx` skeletons under `src/app/(reader)/` (`/`, `/saints`, `/saints/[slug]`, `/prayers`, `/favourites`) so tab switches respond immediately. Enable `experimental.staleTimes.dynamic: 30` in `next.config.ts`. Switch **Story ↔ Prayers & Novenas** tabs (and the bottom `"Prayers and novenas"` CTA) inside `SaintDetailView.tsx` via local state + `window.history.replaceState` on normal clicks while keeping `<Link href>` intact for modifier-key clicks, accessibility, and direct `/saints/[slug]/prayers` SSR. Remove redundant client `router.refresh()` calls after Server Actions that already call `revalidatePath`, verify immediate `#fav-badge` synchronization in `TabBar.tsx` (via Server Action layout revalidation + optimistic badge delta if needed so `e2e/reader-and-novena.spec.ts` stays green), and make online `NovenaTracker.tsx` day toggles optimistic with rollback on error.
 **Acceptance criteria:**
-- [ ] Switching between primary tabs shows instant skeleton feedback or cached transition; toggling **Story ↔ Prayers & Novenas** on `/saints/[slug]` switches instantaneously without a full server round-trip while preserving `<Link>` semantics.
-- [ ] Toggling a favourite or novena day online updates UI and `#fav-badge` immediately without firing a duplicate `router.refresh()` waterfall, and rolls back cleanly on server error.
+- [x] Switching between primary tabs shows instant skeleton feedback or cached transition; toggling **Story ↔ Prayers & Novenas** on `/saints/[slug]` switches instantaneously without a full server round-trip while preserving `<Link>` semantics.
+- [x] Toggling a favourite or novena day online updates UI and `#fav-badge` immediately without firing a duplicate `router.refresh()` waterfall, and rolls back cleanly on server error.
 **Verification:**
-- [ ] `npm run lint && npm run typecheck && npm test`
-- [ ] `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e && npm run build`
+- [x] `npm run lint && npm run typecheck && npm test`
+- [x] `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e && npm run build`
 **Dependencies:** Task 31 *(safe to parallelize with Tasks 33 & 34 if `next.config.ts` is coordinated)*
 **Files likely touched:**
 - `next.config.ts`
@@ -649,11 +649,11 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 33: `ETag` / Cooldown Offline Pack Sync, Prompt First-Time Readiness & Scoped Idle Warming (Phase 4)
 **Description:** Add `ETag` / `If-None-Match` (`304 Not Modified`) support to `GET /api/offline-pack` backed by `get_catalog_version()` + user progress/favourite state timestamps, and add a client-side sync cooldown (15–30 min) in `OfflineSyncProvider.tsx`. Ensure **prompt first-time offline readiness**: when IndexedDB has no cached pack yet (`!existingPack`), schedule sync promptly (capped `requestIdleCallback` timeout `<= 2000ms`), whereas repeat reloads with an existing pack defer via `requestIdleCallback` and honor the cooldown + `ETag`. Scope eager portrait warming to Today's saint + favourites (instead of 60 full-res portraits) and show `"Syncing offline changes…"` only when flushing real queued offline mutations.
 **Acceptance criteria:**
-- [ ] First-time sign-in with empty IndexedDB populates `saintly-offline` promptly so immediate offline testing (`e2e/offline-and-signout.spec.ts`) passes reliably; repeat reloads return `304` or skip within cooldown without re-downloading 60 portraits.
-- [ ] Queued offline favourite/novena mutations flush immediately on reconnect and Sign Out purges all caches, IndexedDB, and user-scoped `localStorage`.
+- [x] First-time sign-in with empty IndexedDB populates `saintly-offline` promptly so immediate offline testing (`e2e/offline-and-signout.spec.ts`) passes reliably; repeat reloads return `304` or skip within cooldown without re-downloading 60 portraits.
+- [x] Queued offline favourite/novena mutations flush immediately on reconnect and Sign Out purges all caches, IndexedDB, and user-scoped `localStorage`.
 **Verification:**
-- [ ] `npm run lint && npm run typecheck && npm test`
-- [ ] `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e && npm run build`
+- [x] `npm run lint && npm run typecheck && npm test`
+- [x] `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e && npm run build`
 **Dependencies:** Task 31 *(safe to parallelize with Tasks 32 & 34)*
 **Files likely touched:**
 - `src/app/api/offline-pack/route.ts`
@@ -665,12 +665,12 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 34: `latin`+`latin-ext` `.woff2` Font Subsetting, `sharp` `256px` Thumbnails (Zero-404 + Backfill/Cleanup) & Main-Thread Polish (Phase 5)
 **Description:** Replace the 5 full `@fontsource/eb-garamond` CSS imports in `src/app/layout.tsx` with `latin` + `latin-ext` `.woff2` subsets (or `next/font/google` `EB_Garamond`) to cut precached font payload by ~80%. Update `src/lib/saints/tint.ts`, `upload-portrait.ts`, `scripts/seed.ts`, and `scripts/upsert-saint.ts` to cap hero portraits at `<= 960px`, generate immutable `256px` `<uuid>-thumb.jpg` thumbnails in `saint-portraits`, and persist `saints.portrait_has_thumb = true`. Create an idempotent `scripts/backfill-thumbnails.ts` script for existing portraits and gate `SaintPortrait.tsx` list avatars on `portraitHasThumb === true` so thumbnail requests never emit speculative 404s. Update `removePortraitIfUnreferenced` (`src/app/admin/saints/actions.ts`) and `cleanupOrphanPortraitAction` (`src/app/admin/actions/upload-portrait.ts`) to delete both `<uuid>.jpg` and `<uuid>-thumb.jpg`. Pre-normalize search strings once + apply `useDeferredValue` in `SaintsLibraryClient.tsx`, `PrayersHubClient.tsx`, `AdminSaintsListClient.tsx`, and `SaintForm.tsx`; remove no-op `backdrop-blur-md` on opaque bars (`TabBar.tsx`, `PrayerReader.tsx`, `NovenaTracker.tsx`).
 **Acceptance criteria:**
-- [ ] Production build precaches only `latin`/`latin-ext` `.woff2` fonts (dramatically reduced font payload).
-- [ ] Newly uploaded, seeded, and backfilled portraits generate `<uuid>-thumb.jpg` (`256px`) alongside `<uuid>.jpg` (`<= 960px`) with `portrait_has_thumb = true`; list cards render thumbnails with **zero 404s**, and portrait replace/delete cleans up both `<uuid>.jpg` and `<uuid>-thumb.jpg`.
-- [ ] Typing in Saints/Prayers/Admin search and editing in `SaintForm` stay responsive without main-thread stalls.
+- [x] Production build precaches only `latin`/`latin-ext` `.woff2` fonts (dramatically reduced font payload).
+- [x] Newly uploaded, seeded, and backfilled portraits generate `<uuid>-thumb.jpg` (`256px`) alongside `<uuid>.jpg` (`<= 960px`) with `portrait_has_thumb = true`; list cards render thumbnails with **zero 404s**, and portrait replace/delete cleans up both `<uuid>.jpg` and `<uuid>-thumb.jpg`.
+- [x] Typing in Saints/Prayers/Admin search and editing in `SaintForm` stay responsive without main-thread stalls.
 **Verification:**
-- [ ] `npm run lint && npm run typecheck && npm test`
-- [ ] `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e && npm run build`
+- [x] `npm run lint && npm run typecheck && npm test`
+- [x] `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e && npm run build`
 **Dependencies:** Task 31 *(safe to parallelize with Tasks 32 & 33)*
 **Files likely touched:**
 - `src/app/layout.tsx`

@@ -156,9 +156,13 @@ Across Tasks:
 
 **Session continuity via `handoff.md` (no chat "What to Do Next" prompts):** Do **not** tell the user what to do next in chat responses. Instead, write and maintain root `handoff.md` so that if the user stops and continues hours later, a fresh agent can read `handoff.md` and immediately know what documentation to read first, where work stands, and what to build next.
 
+**Audience Split — Technical Docs vs. Plain-English Chat:**
+- **Files & Repo Docs (Fully Technical for Coders/Agents):** Keep `handoff.md`, `tasks/plan.md`, `tasks/todo.md`, `docs/spec/**`, commit messages, and code/PR notes fully technical with exact file paths, line ranges, symbol names, diffs, and exact verification commands.
+- **Chat Replies to the User (Clear, Natural, Plain-English IT Terms):** Present summaries, review gates, trade-offs, and test outcomes in chat using clear, natural, plain-English IT terms (what changed in the app, why it matters, and what passed) instead of walls of file paths, code identifiers, or raw CLI dumps — unless the user explicitly asks for technical detail.
+
 Follow this 4-step lifecycle for every task/milestone:
 1. **Implement, Verify & Write `handoff.md`:** Complete the scoped task (or concurrent batch of independent tasks within the active milestone) -> run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` (plus Supabase/RLS/E2E checks when applicable) -> update `tasks/plan.md`, `tasks/todo.md`, and `handoff.md` (marking `Review / Git State` as pending user review & commit).
-2. **Present Concise Review Summary:** Share a brief summary (`Changes Made`, `Verification Results`, `Intentionally Untouched`, confirmation that `handoff.md` is updated, and a one-line prompt to approve committing) and pause for explicit user approval. Do not output next-step roadmaps in chat.
+2. **Present Concise Review Summary (Plain-English IT Terms):** Share a brief, natural summary in plain-English IT terms (`What Changed`, `Verification Results`, `Untouched`, confirmation that `handoff.md` is updated with full technical notes, and a one-line prompt to approve committing) and pause for explicit user approval. Do not output next-step roadmaps or walls of file paths/symbol dumps in chat unless asked.
 3. **Pre-Commit Hygiene & Atomic Commit (Upon Approval):**
    - Inspect `git status --short` and `git diff` to confirm zero `.env*` secrets, `SUPABASE_SERVICE_ROLE_KEY`, personal email addresses, or `.next/` / build artifacts are staged.
    - Create clean, atomic Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`) with a clear subject line and short *why* body. Commit feature/code slices separately from tracking files; in the tracking commit (`tasks/plan.md`, `tasks/todo.md`, `handoff.md`), update `handoff.md` so `Review / Git State` records the feature commit hash and clean working tree.
@@ -189,6 +193,7 @@ Whenever updating root `handoff.md` (after a task completes, at a milestone chec
 - Validate every Server Action and API payload with `zod` and verify `supabase.auth.getUser()` on the server.
 - Enforce task/sub-task dependency order and disjoint file ownership whenever coordinating `/swarm` workers or subagents.
 - Maintain root `handoff.md` after every task, milestone checkpoint, and commit (always starting with mandatory "Read First" documentation links including `AGENTS.md`) instead of telling the user what to do next in chat.
+- Keep repo files (`handoff.md`, `tasks/*`, `docs/*`) fully technical for engineers/agents while writing chat responses in clear, natural, plain-English IT terms unless asked for raw technical detail.
 - Keep `tasks/plan.md`, `tasks/todo.md`, and `handoff.md` accurate as tasks and checkpoints complete.
 - Purge dynamic `CacheStorage`, `IndexedDB`, and user-scoped `localStorage` on Sign Out or user-ID change.
 - Strip EXIF/GPS metadata and normalize uploaded portraits via `sharp` into immutable `<uuid>.jpg` files.
