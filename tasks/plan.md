@@ -153,9 +153,9 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 **Checkpoint 7 — Complete:** Additive migration applies cleanly; standalone novenas work across `/`, `/prayers`, `/prayers/novenas/[slug]`, `/admin/novenas`, and offline sync; portrait-less saints publish cleanly with Marian monogram fallbacks; ~24 daily prayers + 5 core standalone novenas + curated saint prayers/novenas seed idempotently; `npm run import:saints -- --dry-run --limit=5` (and `--from-file`) pass; and full lint, typecheck, unit, contrast, RLS, Playwright E2E, and production build checks are green.
 
 ### Milestone 8: System Design & Performance Optimization (`perf/system-design`)
-- [ ] Task 29: Production Baseline Measurement, Region Alignment Check & Side-by-Side Worktree Setup (Phase 0)
-- [ ] Task 30: Per-Request Auth/Profile `cache()` Deduplication, Middleware Narrowing, List `prefetch={false}` & Query Diet (Phase 1)
-- [ ] Task 31: Two-Tier Shared Catalog Cache (< 2 MB Lean Indexes + Per-Slug Keys via `unstable_cache`/`revalidateTag`) & Additive DB Migration (Phase 2)
+- [x] Task 29: Production Baseline Measurement, Region Alignment Check & Side-by-Side Worktree Setup (Phase 0)
+- [x] Task 30: Per-Request Auth/Profile `cache()` Deduplication, Middleware Narrowing, List `prefetch={false}` & Query Diet (Phase 1)
+- [x] Task 31: Two-Tier Shared Catalog Cache (< 2 MB Lean Indexes + Per-Slug Keys via `unstable_cache`/`revalidateTag`) & Additive DB Migration (Phase 2)
 - [ ] Task 32: Instant Navigation (`loading.tsx`, `staleTimes`), Local Story/Prayers Tab Switch & Optimistic Novena/Favourite UX (Phase 3)
 - [ ] Task 33: `ETag` / Cooldown Offline Pack Sync, Prompt First-Time Readiness & Scoped Idle Warming (Phase 4)
 - [ ] Task 34: `latin`+`latin-ext` `.woff2` Font Subsetting, `sharp` `256px` Thumbnails (Zero-404 + Backfill/Cleanup) & Main-Thread Polish (Phase 5)

@@ -568,10 +568,10 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 29: Production Baseline Measurement, Region Alignment Check & Side-by-Side Worktree Setup (Phase 0)
 **Description:** Establish a clean, reproducible production baseline on `main` (and `perf/system-design` before edits) using `npm run build && npm run start` (and an optional `git worktree` on port `3000` vs `3001` for side-by-side comparison). Measure TTFB, per-route Auth/DB query counts, serialized RSC payload sizes, font/image transfer sizes, and Core Web Vitals (`LCP`, `INP`, `CLS`) across `/`, `/saints`, `/prayers`, `/saints/joseph`, and `/favourites`. Explicitly inspect and record **Vercel Function Region vs. Supabase Database Region** co-location (`sin1` ↔ `ap-southeast-1`, etc.) to rule out cross-region network RTT.
 **Acceptance criteria:**
-- [ ] Baseline metrics (TTFB, Auth/DB call count per route, RSC payload bytes, precached font bytes, image bytes, Core Web Vitals) and Vercel ↔ Supabase region alignment are recorded in a reproducible report.
-- [ ] `main` remains untouched; `perf/system-design` is verified as the active work branch.
+- [x] Baseline metrics (TTFB, Auth/DB call count per route, RSC payload bytes, precached font bytes, image bytes, Core Web Vitals) and Vercel ↔ Supabase region alignment are recorded in a reproducible report.
+- [x] `main` remains untouched; `perf/system-design` is verified as the active work branch.
 **Verification:**
-- [ ] `npm run build` succeeds and baseline measurements are captured against `next start`.
+- [x] `npm run build` succeeds and baseline measurements are captured against `next start`.
 **Dependencies:** Checkpoint 7
 **Files likely touched:**
 - None (measurement, region verification & worktree setup only; optional scratch log in session scratch dir).
@@ -580,10 +580,10 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 30: Per-Request Auth/Profile `cache()` Deduplication, Middleware Narrowing, List `prefetch={false}` & Query Diet (Phase 1)
 **Description:** Wrap `createServerSupabaseClient()`, `getCurrentUser()`, and a unified `getCurrentUserProfile()` in React `cache()` (`src/lib/supabase/server.ts`, `src/lib/auth/guards.ts`, `src/lib/saints/queries.ts`) so `ReaderLayout`, `AdminLayout`, and page components share 1 Auth verification and 1 `profiles` query within a server render. Narrow `src/middleware.ts` matcher to skip `/api/og/**` and `/offline`. Set `prefetch={false}` on high-cardinality list `<Link>` items (`SaintsLibraryClient.tsx`, `PrayersHubClient.tsx`, `FavouriteButton.tsx`, `AdminSaintsListClient.tsx`, and Today's upcoming feasts list in `page.tsx`) while keeping default prefetching on `TabBar` tabs and Today's hero card. Trim list-query payloads: omit full `background` prose from `loadTodayScreenData` and `loadSaintsLibraryData` (using a concise excerpt/teaser), eliminate duplicated 11-column saint joins inside `loadPrayersHubData` (joining via a single saints map and paginating `saint_prayers` past 1,000 rows), and skip `todaySaint` lookup on `/favourites` when the user has saved saints.
 **Acceptance criteria:**
-- [ ] Per-request `getUser()` and `profiles` calls drop from 2–4 down to 1 within SSR page renders, and high-cardinality list cards do not fire viewport prefetch Auth storms.
-- [ ] List endpoints (`/`, `/saints`, `/prayers`, `/favourites`) no longer fetch full `background` essays or duplicate saint columns across `saint_prayers` rows, while preserving identical UI output and `saints!inner` / `.eq('status', 'published')` invariants.
+- [x] Per-request `getUser()` and `profiles` calls drop from 2–4 down to 1 within SSR page renders, and high-cardinality list cards do not fire viewport prefetch Auth storms.
+- [x] List endpoints (`/`, `/saints`, `/prayers`, `/favourites`) no longer fetch full `background` essays or duplicate saint columns across `saint_prayers` rows, while preserving identical UI output and `saints!inner` / `.eq('status', 'published')` invariants.
 **Verification:**
-- [ ] `npm run lint && npm run typecheck && npm test && npm run build`
+- [x] `npm run lint && npm run typecheck && npm test && npm run build`
 **Dependencies:** Task 29
 **Files likely touched:**
 - `src/lib/supabase/server.ts`
@@ -604,12 +604,12 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 ### Task 31: Two-Tier Shared Catalog Cache (< 2 MB Lean Indexes + Per-Slug Keys via `unstable_cache`/`revalidateTag`) & Additive DB Migration (Phase 2)
 **Description:** Separate shared published-only catalog reads (`saints`, `daily_prayers`, `saint_prayers`, `saint_novenas`, `standalone_novenas`) into a tagged server cache layer (`src/lib/saints/catalog-cache.ts` using `unstable_cache` + `revalidateTag` with a bounded `300s` TTL). To stay safely under Next.js's 2 MB Data Cache ceiling at 365+ saints, split cached keys strictly into **lean index keys** (`catalog:saints-index`, `catalog:daily-prayers-index`, `catalog:saint-prayers-index`, `catalog:saint-novenas-index`, `catalog:standalone-novenas-index` — metadata/excerpts only, zero full prose/prayer arrays/novena JSONB) and **per-slug detail keys** (`catalog:saint:<slug>`, `catalog:daily-prayer:<slug>`, `catalog:saint-prayer:<saintSlug>:<prayerSlug>`, `catalog:saint-novena:<slug>`, `catalog:standalone-novena:<slug>`). Invoke catalog cache helpers strictly *after* `getCurrentUser()` succeeds on authenticated routes using `createAdminSupabaseClient()` with hardcoded `.eq('status', 'published')` (falling back cleanly to the caller's `supabase` client when `SUPABASE_SERVICE_ROLE_KEY` is absent in unit tests), while keeping all user-specific tables (`profiles`, `user_favourites`, `user_novena_progress`, `user_standalone_novena_progress`) per-request and RLS-enforced. Wire `revalidateTag` into all `/admin` write actions. Add an additive SQL migration (`supabase/migrations/`) creating `saints_portrait_path_idx`, `saints_updated_at_idx`, `saints.portrait_has_thumb boolean not null default false`, and read-only `public.get_catalog_version()` RPC, and update `src/lib/supabase/database.types.ts` + RLS integration tests.
 **Acceptance criteria:**
-- [ ] Authenticated reader requests reuse cached published catalog projections (all index entries `< 250 KB`, well below the 2 MB Data Cache ceiling) while unauthenticated Sign-In Gates still emit `X-Saintly-Auth: gate` with zero protected content leaked.
-- [ ] Admin publish/unpublish/edit/delete/reorder actions immediately invalidate affected cache tags via `revalidateTag`.
-- [ ] Additive migration applies cleanly (`npx supabase db push --local`) without breaking `main`; `npm run test:rls` passes 100%.
+- [x] Authenticated reader requests reuse cached published catalog projections (all index entries `< 250 KB`, well below the 2 MB Data Cache ceiling) while unauthenticated Sign-In Gates still emit `X-Saintly-Auth: gate` with zero protected content leaked.
+- [x] Admin publish/unpublish/edit/delete/reorder actions immediately invalidate affected cache tags via `revalidateTag`.
+- [x] Additive migration applies cleanly (`npx supabase db push --local`) without breaking `main`; `npm run test:rls` passes 100%.
 **Verification:**
-- [ ] `npx supabase db push --local && npm run test:rls`
-- [ ] `npm run lint && npm run typecheck && npm test && npm run build`
+- [x] `npx supabase db push --local && npm run test:rls`
+- [x] `npm run lint && npm run typecheck && npm test && npm run build`
 **Dependencies:** Task 30
 **Files likely touched:**
 - `supabase/migrations/*`
