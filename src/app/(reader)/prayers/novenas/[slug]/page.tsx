@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { NovenaTracker } from '@/components/reader/NovenaTracker';
 import { SignInGate } from '@/components/reader/SignInGate';
-import { getCurrentUser } from '@/lib/auth/guards';
+import { getCurrentUser, getCurrentUserProfile } from '@/lib/auth/guards';
 import { safeNextPath } from '@/lib/auth/safe-next-path';
 import {
   buildStandaloneNovenaOgMetadata,
@@ -40,7 +40,13 @@ export default async function StandaloneNovenaPage({ params }: StandaloneNovenaP
     );
   }
 
-  const data = await loadStandaloneNovenaPageData(supabase, user.id, slug);
+  const profile = await getCurrentUserProfile();
+  const data = await loadStandaloneNovenaPageData(
+    supabase,
+    user.id,
+    slug,
+    profile?.reader_step ?? null,
+  );
   if (!data) {
     notFound();
   }

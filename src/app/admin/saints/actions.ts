@@ -1,8 +1,9 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth/guards';
+import { CATALOG_TAGS, saintDetailTag } from '@/lib/saints/catalog-cache';
 import {
   formatZodActionError,
   resolveUniqueSlug,
@@ -24,6 +25,8 @@ const SavedSaintRpcResultSchema = z.object({
 });
 
 function revalidateSaintRoutes(slug: string, saintId?: string) {
+  revalidateTag(CATALOG_TAGS.saints);
+  revalidateTag(saintDetailTag(slug));
   revalidatePath('/');
   revalidatePath('/saints');
   revalidatePath('/prayers');

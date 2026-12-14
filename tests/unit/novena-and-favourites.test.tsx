@@ -101,7 +101,6 @@ function createFavouriteItemFixture(overrides: Partial<FavouriteSaintItem> = {})
       feast_day: 19,
       rank: 'Solemnity',
       teaser: 'The quiet carpenter of Nazareth.',
-      background: 'Joseph was a carpenter of Nazareth.',
       portrait_path: null,
       portrait_alt: 'Portrait of Saint Joseph',
       portrait_pos_x: 50,
@@ -514,57 +513,65 @@ describe('user-actions reset/remove invariants and loadFavouritesPageData', () =
     expect(mockRevalidatePath).toHaveBeenCalledWith('/saints/joseph/novena');
   });
 
-  it('loadFavouritesPageData computes hasPrayersOrNovena per saved saint', async () => {
+  it('loadFavouritesPageData computes hasPrayersOrNovena per saved saint and skips saints table query when favourites exist', async () => {
     const saintNoPrayersId = '22222222-2222-4222-8222-222222222222';
-    const mockSupabase = {
-      from: vi.fn((table: string) => {
-        if (table === 'user_favourites') {
-          return {
-            select: vi.fn().mockReturnValue({
+    const fromMock = vi.fn((table: string) => {
+      if (table === 'user_favourites') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  order: vi.fn().mockResolvedValue({
-                    data: [
-                      {
-                        saint_id: SAINT_ID,
-                        created_at: '2026-03-14T08:00:00Z',
-                        saints: {
-                          ...createFavouriteItemFixture().saint,
-                          status: 'published',
-                        },
+                order: vi.fn().mockResolvedValue({
+                  data: [
+                    {
+                      saint_id: SAINT_ID,
+                      created_at: '2026-03-14T08:00:00Z',
+                      saints: {
+                        ...createFavouriteItemFixture().saint,
+                        status: 'published',
                       },
-                      {
-                        saint_id: saintNoPrayersId,
-                        created_at: '2026-03-13T08:00:00Z',
-                        saints: {
-                          ...createFavouriteItemFixture().saint,
-                          id: saintNoPrayersId,
-                          slug: 'cuthbert',
-                          name: 'Saint Cuthbert',
-                          feast_month: 3,
-                          feast_day: 20,
-                          status: 'published',
-                        },
+                    },
+                    {
+                      saint_id: saintNoPrayersId,
+                      created_at: '2026-03-13T08:00:00Z',
+                      saints: {
+                        ...createFavouriteItemFixture().saint,
+                        id: saintNoPrayersId,
+                        slug: 'cuthbert',
+                        name: 'Saint Cuthbert',
+                        feast_month: 3,
+                        feast_day: 20,
+                        status: 'published',
                       },
-                    ],
-                    error: null,
-                  }),
+                    },
+                  ],
+                  error: null,
                 }),
               }),
             }),
-          };
-        }
+          }),
+        };
+      }
 
-        if (table === 'saints') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
+      if (table === 'saint_prayers') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              order: vi.fn().mockReturnValue({
                 order: vi.fn().mockReturnValue({
                   order: vi.fn().mockReturnValue({
-                    order: vi.fn().mockResolvedValue({
+                    range: vi.fn().mockResolvedValue({
                       data: [
-                        { id: SAINT_ID, slug: 'joseph', name: 'Saint Joseph', feast_month: 3, feast_day: 19 },
-                        { id: saintNoPrayersId, slug: 'cuthbert', name: 'Saint Cuthbert', feast_month: 3, feast_day: 20 },
+                        {
+                          id: 'sp-1',
+                          saint_id: SAINT_ID,
+                          slug: 'memorare',
+                          title: 'Memorare to Saint Joseph',
+                          kind: 'Traditional',
+                          note: null,
+                          sort_order: 1,
+                          saints: { status: 'published' },
+                        },
                       ],
                       error: null,
                     }),
@@ -572,33 +579,25 @@ describe('user-actions reset/remove invariants and loadFavouritesPageData', () =
                 }),
               }),
             }),
-          };
-        }
+          }),
+        };
+      }
 
-        if (table === 'saint_prayers') {
-          return {
-            select: vi.fn().mockReturnValue({
-              in: vi.fn().mockResolvedValue({
-                data: [{ saint_id: SAINT_ID }],
-                error: null,
-              }),
+      if (table === 'saint_novenas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockResolvedValue({
+              data: [],
+              error: null,
             }),
-          };
-        }
+          }),
+        };
+      }
 
-        if (table === 'saint_novenas') {
-          return {
-            select: vi.fn().mockReturnValue({
-              in: vi.fn().mockResolvedValue({
-                data: [],
-                error: null,
-              }),
-            }),
-          };
-        }
-
-        throw new Error(`Unexpected table ${table}`);
-      }),
+      throw new Error(`Unexpected table ${table}`);
+    });
+    const mockSupabase = {
+      from: fromMock,
     } as unknown as SupabaseClient<Database>;
 
     const data = await loadFavouritesPageData(mockSupabase, USER_ID, {
@@ -607,12 +606,74 @@ describe('user-actions reset/remove invariants and loadFavouritesPageData', () =
       day: 19,
     });
 
-    expect(data.todaySaint?.slug).toBe('joseph');
+    expect(data.todaySaint).toBeNull();
+    expect(fromMock).not.toHaveBeenCalledWith('saints');
     expect(data.items).toHaveLength(2);
     expect(data.items[0].saint.slug).toBe('joseph');
     expect(data.items[0].hasPrayersOrNovena).toBe(true);
     expect(data.items[1].saint.slug).toBe('cuthbert');
     expect(data.items[1].hasPrayersOrNovena).toBe(false);
+  });
+
+  it('loadFavouritesPageData queries saints for todaySaint and skips saint_prayers/saint_novenas when favourites are empty', async () => {
+    const fromMock = vi.fn((table: string) => {
+      if (table === 'user_favourites') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockResolvedValue({
+                  data: [],
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+
+      if (table === 'saints') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              order: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  order: vi.fn().mockResolvedValue({
+                    data: [
+                      {
+                        id: SAINT_ID,
+                        slug: 'joseph',
+                        name: 'Saint Joseph',
+                        feast_month: 3,
+                        feast_day: 19,
+                      },
+                    ],
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+
+      throw new Error(`Unexpected table ${table}`);
+    });
+    const mockSupabase = {
+      from: fromMock,
+    } as unknown as SupabaseClient<Database>;
+
+    const data = await loadFavouritesPageData(mockSupabase, USER_ID, {
+      year: 2026,
+      month: 3,
+      day: 19,
+    });
+
+    expect(data.items).toEqual([]);
+    expect(data.todaySaint?.slug).toBe('joseph');
+    expect(fromMock).toHaveBeenCalledWith('saints');
+    expect(fromMock).not.toHaveBeenCalledWith('saint_prayers');
+    expect(fromMock).not.toHaveBeenCalledWith('saint_novenas');
   });
 
   it('loadPublicStandaloneNovenaOgPreview & buildStandaloneNovenaOgMetadata handle published and draft/missing slugs safely', async () => {

@@ -4,12 +4,12 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { AccountAvatarLink } from '@/components/reader/AccountAvatarLink';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
-import {
-  groupAndFilterSaintPrayers,
-  type DailyPrayerCatalogItem,
-  type PrayersHubData,
-  type SaintNovenaCatalogItem,
-  type StandaloneNovenaCatalogItem,
+import { groupAndFilterSaintPrayers } from '@/lib/saints/catalog-helpers';
+import type {
+  DailyPrayerCatalogItem,
+  PrayersHubData,
+  SaintNovenaCatalogItem,
+  StandaloneNovenaCatalogItem,
 } from '@/lib/saints/prayer-queries';
 import type { DailyPrayerCategory, ReaderProfileIdentity } from '@/lib/saints/queries';
 
@@ -177,6 +177,7 @@ export function PrayersHubClient({
                     <li key={prayer.id}>
                       <Link
                         href={`/prayers/${prayer.slug}`}
+                        prefetch={false}
                         className="card-surface flex min-h-[64px] items-center justify-between gap-3 px-4 py-3.5 transition active:scale-[0.99]"
                       >
                         <div className="min-w-0 space-y-0.5">
@@ -314,6 +315,7 @@ export function PrayersHubClient({
                   <li key={item.id}>
                     <Link
                       href={`/prayers/novenas/${item.slug}`}
+                      prefetch={false}
                       className="card-surface block p-4 space-y-3 transition active:scale-[0.99]"
                     >
                       <div className="flex items-center gap-3.5">
@@ -400,6 +402,7 @@ export function PrayersHubClient({
                   <li key={item.id}>
                     <Link
                       href={`/saints/${item.saint.slug}/novena`}
+                      prefetch={false}
                       className="card-surface block p-4 space-y-3 transition active:scale-[0.99]"
                     >
                       <div className="flex items-center gap-3.5">
@@ -625,6 +628,7 @@ export function PrayersHubClient({
                             <li key={prayer.id}>
                               <Link
                                 href={`/saints/${group.saint.slug}/prayers/${prayer.slug}`}
+                                prefetch={false}
                                 className="flex min-h-[56px] items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 transition active:scale-[0.99]"
                                 style={{
                                   background: 'var(--bg)',
@@ -666,6 +670,7 @@ export function PrayersHubClient({
 
                         <Link
                           href={`/saints/${group.saint.slug}/prayers`}
+                          prefetch={false}
                           className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold underline underline-offset-4"
                           style={{ color: 'var(--action-outline)' }}
                         >

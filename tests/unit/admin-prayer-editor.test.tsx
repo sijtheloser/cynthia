@@ -17,6 +17,7 @@ import {
 const mockRouterPush = vi.fn();
 const mockRouterRefresh = vi.fn();
 const mockRevalidatePath = vi.fn();
+const mockRevalidateTag = vi.fn();
 const mockRequireAdmin = vi.fn();
 
 const mockSaveDailyPrayerAction = vi.fn();
@@ -33,6 +34,7 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('next/cache', () => ({
   revalidatePath: (...args: unknown[]) => mockRevalidatePath(...args),
+  revalidateTag: (...args: unknown[]) => mockRevalidateTag(...args),
 }));
 
 vi.mock('@/lib/auth/guards', () => ({
@@ -144,6 +146,7 @@ describe('prayer-schemas helpers & validation', () => {
 describe('admin daily prayer server actions', () => {
   beforeEach(() => {
     mockRevalidatePath.mockReset();
+    mockRevalidateTag.mockReset();
     mockRequireAdmin.mockReset();
   });
 
@@ -202,6 +205,8 @@ describe('admin daily prayer server actions', () => {
       created_by: ADMIN_USER_ID,
       updated_by: ADMIN_USER_ID,
     });
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:prayers');
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:daily-prayer:morning-offering-2');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/prayers');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/prayers/morning-offering-2');
@@ -211,6 +216,7 @@ describe('admin daily prayer server actions', () => {
 
     // Now update an already-published prayer: slug must stay locked & published_at preserved
     mockRevalidatePath.mockReset();
+    mockRevalidateTag.mockReset();
     const originalPublishedAt = '2026-01-15T10:30:00.000Z';
     const updatedPayloads: Record<string, unknown>[] = [];
 
@@ -273,6 +279,8 @@ describe('admin daily prayer server actions', () => {
       published_at: originalPublishedAt,
       updated_by: ADMIN_USER_ID,
     });
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:prayers');
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:daily-prayer:locked-angelus');
   });
 
   it('unpublishDailyPrayerAction keeps published_at intact and sets status to draft', async () => {
@@ -310,6 +318,8 @@ describe('admin daily prayer server actions', () => {
     const result = await actualActions.unpublishDailyPrayerAction({ id: PRAYER_ID_1 });
     expect(result).toEqual({ ok: true, id: PRAYER_ID_1, slug: 'the-angelus' });
     expect(updatePayloads[0]).toEqual({ status: 'draft', updated_by: ADMIN_USER_ID });
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:prayers');
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:daily-prayer:the-angelus');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/prayers/the-angelus');
   });
 
@@ -376,6 +386,7 @@ describe('admin daily prayer server actions', () => {
       { id: PRAYER_ID_1, sort_order: 10 },
       { id: PRAYER_ID_3, sort_order: 20 },
     ]);
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:prayers');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/prayers');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/admin/prayers');
@@ -409,6 +420,8 @@ describe('admin daily prayer server actions', () => {
     const result = await actualActions.deleteDailyPrayerAction({ id: PRAYER_ID_1 });
     expect(result).toEqual({ ok: true, id: PRAYER_ID_1 });
     expect(eqDeleteMock).toHaveBeenCalledWith('id', PRAYER_ID_1);
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:prayers');
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:daily-prayer:morning-offering');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/prayers/morning-offering');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/admin/prayers');
   });

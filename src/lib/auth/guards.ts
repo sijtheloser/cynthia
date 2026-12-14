@@ -1,5 +1,6 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { redirect } from 'next/navigation';
+import { cache } from 'react';
 import { safeNextPath } from '@/lib/auth/safe-next-path';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import type { Database } from '@/lib/supabase/database.types';
@@ -67,21 +68,58 @@ export async function promoteVerifiedInitialAdmin(
   return true;
 }
 
-export async function getCurrentUser(): Promise<{
-  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>;
-  user: User | null;
-}> {
-  const supabase = await createServerSupabaseClient();
-  try {
-    const { data, error } = await supabase.auth.getUser();
-    if (error) {
+export type CurrentUserProfile = Pick<
+  Database['public']['Tables']['profiles']['Row'],
+  | 'id'
+  | 'email'
+  | 'first_name'
+  | 'last_name'
+  | 'display_name'
+  | 'role'
+  | 'password_configured'
+  | 'reader_step'
+  | 'theme_pref'
+>;
+
+export const getCurrentUser = cache(
+  async (): Promise<{
+    supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>;
+    user: User | null;
+  }> => {
+    const supabase = await createServerSupabaseClient();
+    try {
+      const { data, error } = await supabase.auth.getUser();
+      if (error) {
+        return { supabase, user: null };
+      }
+      return { supabase, user: data.user };
+    } catch {
       return { supabase, user: null };
     }
-    return { supabase, user: data.user };
-  } catch {
-    return { supabase, user: null };
+  },
+);
+
+export const getCurrentUserProfile = cache(async (): Promise<CurrentUserProfile | null> => {
+  const { supabase, user } = await getCurrentUser();
+  if (!user) {
+    return null;
   }
-}
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select(
+      'id, email, first_name, last_name, display_name, role, password_configured, reader_step, theme_pref',
+    )
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (error) {
+    console.error('getCurrentUserProfile failed', error.code);
+    return null;
+  }
+
+  return data ?? null;
+});
 
 export async function requireUser(nextPath = '/') {
   const { supabase, user } = await getCurrentUser();
@@ -94,13 +132,9 @@ export async function requireUser(nextPath = '/') {
 
 export async function requireAdmin() {
   const { supabase, user } = await requireUser('/admin');
-  const { data: profile, error } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .maybeSingle();
+  const profile = await getCurrentUserProfile();
 
-  if (error || profile?.role !== 'admin') {
+  if (profile?.role !== 'admin') {
     redirect('/');
   }
 

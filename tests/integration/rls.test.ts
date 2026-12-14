@@ -580,4 +580,48 @@ describe('Supabase PostgreSQL RLS & trigger security invariants', () => {
     expect(profile?.display_name).toBe('Clara Assisi');
     expect(profile?.password_configured).toBe(false);
   });
+
+  it('defaults saints.portrait_has_thumb to false and restricts get_catalog_version() to published counts for authenticated/service_role', async () => {
+    const { data: pubSaint, error: pubSaintErr } = await serviceClient
+      .from('saints')
+      .select('portrait_has_thumb')
+      .eq('id', publishedSaintId)
+      .single();
+    expect(pubSaintErr).toBeNull();
+    expect(pubSaint?.portrait_has_thumb).toBe(false);
+
+    const { error: anonRpcErr } = await anonClient.rpc('get_catalog_version');
+    expect(anonRpcErr).not.toBeNull();
+
+    const { data: userVersionRows, error: userVersionErr } =
+      await userAClient.rpc('get_catalog_version');
+    expect(userVersionErr).toBeNull();
+    expect(userVersionRows).toHaveLength(1);
+
+    const { data: adminVersionRows, error: adminVersionErr } =
+      await adminClient.rpc('get_catalog_version');
+    expect(adminVersionErr).toBeNull();
+    expect(adminVersionRows).toHaveLength(1);
+
+    const userVersion = userVersionRows![0];
+    const adminVersion = adminVersionRows![0];
+    expect(userVersion.saints_count).toBeGreaterThanOrEqual(1);
+    expect(userVersion.latest_updated_at).toBeTruthy();
+    expect(userVersion).toEqual(adminVersion);
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const { error: draftUpdateErr } = await serviceClient
+      .from('saints')
+      .update({ subtitle: 'Updated draft subtitle for catalog version check' })
+      .eq('id', draftSaintId);
+    expect(draftUpdateErr).toBeNull();
+
+    const { data: afterDraftRows, error: afterDraftErr } =
+      await userAClient.rpc('get_catalog_version');
+    expect(afterDraftErr).toBeNull();
+    expect(afterDraftRows).toHaveLength(1);
+    expect(afterDraftRows![0].saints_count).toBe(userVersion.saints_count);
+    expect(afterDraftRows![0].saints_max_updated_at).toBe(userVersion.saints_max_updated_at);
+  });
 });

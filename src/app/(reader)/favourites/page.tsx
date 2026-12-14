@@ -4,9 +4,9 @@ import { cookies } from 'next/headers';
 import { AccountAvatarLink } from '@/components/reader/AccountAvatarLink';
 import { FavouriteSaintCard } from '@/components/reader/FavouriteButton';
 import { SignInGate } from '@/components/reader/SignInGate';
-import { getCurrentUser } from '@/lib/auth/guards';
+import { getCurrentUser, getCurrentUserProfile } from '@/lib/auth/guards';
 import { loadFavouritesPageData } from '@/lib/saints/novena-queries';
-import { loadReaderProfileIdentity } from '@/lib/saints/queries';
+import { toReaderProfileIdentity } from '@/lib/saints/queries';
 import { resolveLocalCalendarParts } from '@/lib/saints/rotation';
 
 export const dynamic = 'force-dynamic';
@@ -49,10 +49,11 @@ export default async function FavouritesPage() {
     day: localNow.day,
   };
 
-  const [{ items, todaySaint }, profileIdentity] = await Promise.all([
+  const [{ items, todaySaint }, profile] = await Promise.all([
     loadFavouritesPageData(supabase, user.id, activeDate),
-    loadReaderProfileIdentity(supabase, user.id),
+    getCurrentUserProfile(),
   ]);
+  const profileIdentity = toReaderProfileIdentity(profile);
 
   return (
     <main className="px-5 pt-5 pb-[calc(var(--tabbar-h)+32px+var(--safe-bottom))] space-y-5">

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { NovenaTracker } from '@/components/reader/NovenaTracker';
 import { SignInGate } from '@/components/reader/SignInGate';
-import { getCurrentUser } from '@/lib/auth/guards';
+import { getCurrentUser, getCurrentUserProfile } from '@/lib/auth/guards';
 import { safeNextPath } from '@/lib/auth/safe-next-path';
 import { formatFeastLabel } from '@/lib/saints/format';
 import { loadSaintNovenaPageData } from '@/lib/saints/novena-queries';
@@ -38,7 +38,13 @@ export default async function SaintNovenaPage({ params }: SaintNovenaPageProps) 
     );
   }
 
-  const data = await loadSaintNovenaPageData(supabase, user.id, slug);
+  const profile = await getCurrentUserProfile();
+  const data = await loadSaintNovenaPageData(
+    supabase,
+    user.id,
+    slug,
+    profile?.reader_step ?? null,
+  );
   if (!data) {
     notFound();
   }

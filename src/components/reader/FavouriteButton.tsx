@@ -6,9 +6,9 @@ import { useEffect, useState } from 'react';
 import { useOfflineSyncContext } from '@/components/reader/OfflineSyncProvider';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
 import { enqueueOfflineMutation } from '@/lib/offline/idb';
+import { formatCountdownLabel } from '@/lib/saints/catalog-helpers';
 import { formatFeastLabel, getSaintTeaser } from '@/lib/saints/format';
 import type { FavouriteSaintItem } from '@/lib/saints/novena-queries';
-import { formatCountdownLabel } from '@/lib/saints/queries';
 import { toggleFavouriteAction } from '@/lib/saints/user-actions';
 
 export interface FavouriteButtonProps {
@@ -209,12 +209,16 @@ export interface FavouriteSaintCardProps {
 export function FavouriteSaintCard({ item }: FavouriteSaintCardProps) {
   const { saint, daysUntil, hasPrayersOrNovena } = item;
   const feastLabel = formatFeastLabel(saint.feast_month, saint.feast_day);
-  const teaser = getSaintTeaser(saint.teaser, saint.background, 120);
+  const teaser = getSaintTeaser(saint.teaser, saint.subtitle, 120);
 
   return (
     <li className="card-surface p-4 space-y-3">
       <div className="flex items-start justify-between gap-3">
-        <Link href={`/saints/${saint.slug}`} className="flex min-w-0 flex-1 items-start gap-3.5">
+        <Link
+          href={`/saints/${saint.slug}`}
+          prefetch={false}
+          className="flex min-w-0 flex-1 items-start gap-3.5"
+        >
           <SaintPortrait
             name={saint.name}
             portraitPath={saint.portrait_path}
@@ -272,6 +276,7 @@ export function FavouriteSaintCard({ item }: FavouriteSaintCardProps) {
       <div className="flex flex-wrap gap-2">
         <Link
           href={`/saints/${saint.slug}`}
+          prefetch={false}
           className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-full border px-4 text-xs font-semibold transition active:scale-[0.98]"
           style={{
             background: 'var(--surface-2)',
@@ -285,6 +290,7 @@ export function FavouriteSaintCard({ item }: FavouriteSaintCardProps) {
         {hasPrayersOrNovena ? (
           <Link
             href={`/saints/${saint.slug}/prayers`}
+            prefetch={false}
             className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-full px-4 text-xs font-semibold transition active:scale-[0.98]"
             style={{
               background: 'var(--action)',

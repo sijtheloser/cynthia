@@ -60,13 +60,13 @@ export function slugifySaintName(input: string): string {
 
 export function getSaintTeaser(
   teaser: string | null | undefined,
-  background: string,
+  background: string | null | undefined = '',
   maxLen = 140,
 ): string {
   const cleanTeaser = teaser?.trim();
   if (cleanTeaser) return cleanTeaser;
 
-  const cleanBg = background.replace(/\s+/g, ' ').trim();
+  const cleanBg = (background ?? '').replace(/\s+/g, ' ').trim();
   if (!cleanBg) return '';
   if (cleanBg.length <= maxLen) return cleanBg;
 

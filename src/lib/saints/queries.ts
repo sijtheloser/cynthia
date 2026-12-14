@@ -1,6 +1,19 @@
 import type { Metadata } from 'next';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { matchesFeastQuery } from '@/lib/saints/format';
+import {
+  getCachedDailyPrayersIndex,
+  getCachedSaintDetail,
+  getCachedSaintNovenasIndex,
+  getCachedSaintPrayersIndex,
+  getCachedSaintsIndex,
+} from '@/lib/saints/catalog-cache';
+import {
+  derivePatronageTags,
+  filterSaintsCatalog,
+  formatCountdownLabel,
+  type SaintsLibraryFilterOptions,
+} from '@/lib/saints/catalog-helpers';
+import { getSaintTeaser } from '@/lib/saints/format';
 import { SLUG_PATTERN } from '@/lib/saints/schemas';
 import {
   daysUntilFeast,
@@ -11,6 +24,13 @@ import {
   type RotatableSaint,
 } from '@/lib/saints/rotation';
 import type { Database } from '@/lib/supabase/database.types';
+
+export {
+  derivePatronageTags,
+  filterSaintsCatalog,
+  formatCountdownLabel,
+  type SaintsLibraryFilterOptions,
+};
 
 export type DailyPrayerCategory = Database['public']['Tables']['daily_prayers']['Row']['category'];
 
@@ -81,7 +101,6 @@ export interface TodaySaintSummary extends RotatableSaint {
   subtitle: string | null;
   rank: string | null;
   teaser: string | null;
-  background: string;
   message_quote: string | null;
   message_source: string | null;
   portrait_path: string | null;
@@ -248,12 +267,6 @@ export function pickUpcomingFeasts<T extends RotatableSaint>(
     .slice(0, limit);
 }
 
-export function formatCountdownLabel(daysUntil: number): string {
-  if (daysUntil === 0) return 'Feast day today';
-  if (daysUntil === 1) return 'Feast day tomorrow';
-  return `Feast in ${daysUntil} days`;
-}
-
 export function formatLocalHeaderDate(date: CalendarDateParts): LocalHeaderDate {
   const utcDate = new Date(Date.UTC(date.year, date.month - 1, date.day));
   const weekday = new Intl.DateTimeFormat('en-GB', {
@@ -300,6 +313,23 @@ export interface ReaderProfileIdentity {
   displayName: string | null;
 }
 
+export function toReaderProfileIdentity(
+  profile:
+    | {
+        first_name?: string | null;
+        last_name?: string | null;
+        display_name?: string | null;
+      }
+    | null
+    | undefined,
+): ReaderProfileIdentity {
+  return {
+    firstName: profile?.first_name?.trim() ?? '',
+    lastName: profile?.last_name?.trim() ?? '',
+    displayName: profile?.display_name?.trim() || null,
+  };
+}
+
 export async function loadReaderProfileIdentity(
   supabase: SupabaseClient<Database>,
   userId: string,
@@ -315,11 +345,7 @@ export async function loadReaderProfileIdentity(
     return { firstName: '', lastName: '', displayName: null };
   }
 
-  return {
-    firstName: data?.first_name?.trim() ?? '',
-    lastName: data?.last_name?.trim() ?? '',
-    displayName: data?.display_name?.trim() || null,
-  };
+  return toReaderProfileIdentity(data);
 }
 
 interface JoinedNovenaRow {
@@ -359,27 +385,18 @@ export async function loadTodayScreenData(
   hour: number,
 ): Promise<TodayScreenData> {
   const [
-    saintsResult,
-    prayersResult,
+    publishedSaints,
+    publishedPrayers,
+    saintPrayersIndex,
+    saintNovenasIndex,
     favouritesResult,
     novenasResult,
     standaloneNovenasResult,
   ] = await Promise.all([
-    supabase
-      .from('saints')
-      .select(
-        'id, slug, name, subtitle, feast_month, feast_day, rank, teaser, background, message_quote, message_source, portrait_path, portrait_alt, portrait_pos_x, portrait_pos_y, tint_primary, tint_secondary',
-      )
-      .eq('status', 'published')
-      .order('feast_month', { ascending: true })
-      .order('feast_day', { ascending: true })
-      .order('slug', { ascending: true }),
-    supabase
-      .from('daily_prayers')
-      .select('id, slug, title, category, kind, note, sort_order')
-      .eq('status', 'published')
-      .order('sort_order', { ascending: true })
-      .order('slug', { ascending: true }),
+    getCachedSaintsIndex(supabase),
+    getCachedDailyPrayersIndex(supabase),
+    getCachedSaintPrayersIndex(supabase),
+    getCachedSaintNovenasIndex(supabase),
     supabase
       .from('user_favourites')
       .select('saint_id, saints!inner(id, status)')
@@ -401,12 +418,6 @@ export async function loadTodayScreenData(
       .order('updated_at', { ascending: false }),
   ]);
 
-  if (saintsResult.error) {
-    console.error('loadTodayScreenData saints query failed', saintsResult.error.code);
-  }
-  if (prayersResult.error) {
-    console.error('loadTodayScreenData daily_prayers query failed', prayersResult.error.code);
-  }
   if (favouritesResult.error) {
     console.error('loadTodayScreenData favourites query failed', favouritesResult.error.code);
   }
@@ -420,8 +431,6 @@ export async function loadTodayScreenData(
     );
   }
 
-  const publishedSaints = (saintsResult.data ?? []) as TodaySaintSummary[];
-  const publishedPrayers = (prayersResult.data ?? []) as DailyPrayerShortcutItem[];
   const favouriteSaintIds = (favouritesResult.data ?? []).map((row) => row.saint_id);
 
   const saintNovenaInputRows: ActiveNovenaInputRow[] = (
@@ -460,38 +469,26 @@ export async function loadTodayScreenData(
   ];
 
   const selection = selectSaintOfTheDay(publishedSaints, activeDate);
-  const hero = selection?.saint ?? null;
+  let hero: TodaySaintSummary | null = selection?.saint ?? null;
   const isFeast = selection?.isFeast ?? false;
-  const coFeastSaints = selection?.coFeastSaints ?? [];
+  const coFeastSaints: TodaySaintSummary[] = selection?.coFeastSaints ?? [];
 
   let heroPrayerCount = 0;
   let heroHasNovena = false;
 
   if (hero) {
-    const [prayerCountResult, novenaPresenceResult] = await Promise.all([
-      supabase
-        .from('saint_prayers')
-        .select('id, saints!inner(status)', { count: 'exact', head: true })
-        .eq('saint_id', hero.id)
-        .eq('saints.status', 'published'),
-      supabase
-        .from('saint_novenas')
-        .select('id, saints!inner(status)')
-        .eq('saint_id', hero.id)
-        .eq('saints.status', 'published')
-        .maybeSingle(),
-    ]);
+    heroPrayerCount = saintPrayersIndex.filter((prayer) => prayer.saint_id === hero!.id).length;
+    heroHasNovena = saintNovenasIndex.some((novena) => novena.saint_id === hero!.id);
 
-    if (prayerCountResult.error) {
-      console.error('loadTodayScreenData hero prayers query failed', prayerCountResult.error.code);
-    } else {
-      heroPrayerCount = prayerCountResult.count ?? 0;
-    }
-
-    if (novenaPresenceResult.error) {
-      console.error('loadTodayScreenData hero novena query failed', novenaPresenceResult.error.code);
-    } else {
-      heroHasNovena = Boolean(novenaPresenceResult.data);
+    if (!hero.teaser?.trim()) {
+      const heroDetail = await getCachedSaintDetail(supabase, hero.slug);
+      hero = {
+        ...hero,
+        teaser:
+          getSaintTeaser(hero.teaser, heroDetail?.saint.background ?? '') ||
+          hero.subtitle?.trim() ||
+          null,
+      };
     }
   }
 
@@ -523,19 +520,12 @@ export interface SaintLibraryItem extends RotatableSaint {
   rank: string | null;
   patron_of: string[];
   teaser: string | null;
-  background: string;
   portrait_path: string | null;
   portrait_alt: string;
   portrait_pos_x: number;
   portrait_pos_y: number;
   tint_primary: string;
   tint_secondary: string;
-}
-
-export interface SaintsLibraryFilterOptions {
-  query?: string;
-  month?: number | null;
-  patronage?: string | null;
 }
 
 export interface SaintsLibraryData {
@@ -570,6 +560,7 @@ export interface CommonDailyPrayerSummary {
 }
 
 export interface SaintDetailRecord extends SaintLibraryItem {
+  background: string;
   lived: string | null;
   honours: string | null;
   life: string[];
@@ -587,75 +578,6 @@ export interface SaintDetailData {
   isFavourite: boolean;
   completedDays: boolean[];
   commonPrayers: CommonDailyPrayerSummary[];
-}
-
-function normalizeSearchText(value: string): string {
-  return value
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
-
-/**
- * Collects unique non-empty trimmed patronage tags across published saints, sorted alphabetically.
- */
-export function derivePatronageTags(
-  saints: readonly Pick<SaintLibraryItem, 'patron_of'>[],
-): string[] {
-  const tags = new Set<string>();
-  for (const saint of saints) {
-    for (const rawTag of saint.patron_of) {
-      const trimmed = rawTag.trim();
-      if (trimmed) {
-        tags.add(trimmed);
-      }
-    }
-  }
-  return Array.from(tags).sort((a, b) => a.localeCompare(b));
-}
-
-/**
- * Filters the Saints Library catalog by feast month, patronage chip, and
- * diacritic-insensitive search across name, subtitle, patronage, and feast dates.
- */
-export function filterSaintsCatalog<
-  T extends Pick<SaintLibraryItem, 'name' | 'subtitle' | 'patron_of' | 'feast_month' | 'feast_day'>,
->(saints: readonly T[], options: SaintsLibraryFilterOptions): T[] {
-  const monthFilter = options.month && options.month >= 1 && options.month <= 12 ? options.month : null;
-  const patronageFilter = options.patronage?.trim().toLowerCase() || null;
-  const cleanQuery = options.query?.trim() || '';
-  const normalizedQuery = cleanQuery ? normalizeSearchText(cleanQuery) : '';
-
-  return saints.filter((saint) => {
-    if (monthFilter !== null && saint.feast_month !== monthFilter) {
-      return false;
-    }
-
-    if (
-      patronageFilter !== null &&
-      !saint.patron_of.some((tag) => tag.trim().toLowerCase() === patronageFilter)
-    ) {
-      return false;
-    }
-
-    if (!normalizedQuery) {
-      return true;
-    }
-
-    if (normalizeSearchText(saint.name).includes(normalizedQuery)) {
-      return true;
-    }
-
-    if (saint.subtitle && normalizeSearchText(saint.subtitle).includes(normalizedQuery)) {
-      return true;
-    }
-
-    if (saint.patron_of.some((tag) => normalizeSearchText(tag).includes(normalizedQuery))) {
-      return true;
-    }
-
-    return matchesFeastQuery(saint.feast_month, saint.feast_day, cleanQuery);
-  });
 }
 
 /**
@@ -744,16 +666,8 @@ export async function loadSaintsLibraryData(
   supabase: SupabaseClient<Database>,
   userId: string,
 ): Promise<SaintsLibraryData> {
-  const [saintsResult, favouritesResult] = await Promise.all([
-    supabase
-      .from('saints')
-      .select(
-        'id, slug, name, subtitle, feast_month, feast_day, rank, patron_of, teaser, background, portrait_path, portrait_alt, portrait_pos_x, portrait_pos_y, tint_primary, tint_secondary',
-      )
-      .eq('status', 'published')
-      .order('feast_month', { ascending: true })
-      .order('feast_day', { ascending: true })
-      .order('slug', { ascending: true }),
+  const [publishedSaints, favouritesResult] = await Promise.all([
+    getCachedSaintsIndex(supabase),
     supabase
       .from('user_favourites')
       .select('saint_id, saints!inner(id)')
@@ -761,15 +675,12 @@ export async function loadSaintsLibraryData(
       .eq('saints.status', 'published'),
   ]);
 
-  if (saintsResult.error) {
-    console.error('loadSaintsLibraryData saints query failed', saintsResult.error.code);
-  }
   if (favouritesResult.error) {
     console.error('loadSaintsLibraryData favourites query failed', favouritesResult.error.code);
   }
 
   return {
-    saints: (saintsResult.data ?? []) as SaintLibraryItem[],
+    saints: publishedSaints as SaintLibraryItem[],
     favouriteSaintIds: (favouritesResult.data ?? []).map((row) => row.saint_id),
   };
 }
@@ -779,84 +690,58 @@ export async function loadSaintDetailData(
   userId: string,
   slug: string,
 ): Promise<SaintDetailData | null> {
-  const { data: saint, error: saintError } = await supabase
-    .from('saints')
-    .select(
-      'id, slug, name, subtitle, feast_month, feast_day, rank, lived, patron_of, honours, teaser, background, life, message_quote, message_source, message_text, portrait_path, portrait_alt, portrait_credit, portrait_pos_x, portrait_pos_y, tint_primary, tint_secondary, source_url',
-    )
-    .eq('slug', slug)
-    .eq('status', 'published')
-    .maybeSingle();
+  const [detail, dailyPrayers] = await Promise.all([
+    getCachedSaintDetail(supabase, slug),
+    getCachedDailyPrayersIndex(supabase),
+  ]);
 
-  if (saintError) {
-    console.error('loadSaintDetailData saint query failed', saintError.code);
+  if (!detail) {
     return null;
   }
 
-  if (!saint) {
-    return null;
-  }
+  const [favouriteResult, progressResult] = await Promise.all([
+    supabase
+      .from('user_favourites')
+      .select('saint_id')
+      .eq('user_id', userId)
+      .eq('saint_id', detail.saint.id)
+      .maybeSingle(),
+    supabase
+      .from('user_novena_progress')
+      .select('completed_days')
+      .eq('user_id', userId)
+      .eq('saint_id', detail.saint.id)
+      .maybeSingle(),
+  ]);
 
-  const [prayersResult, novenaResult, favouriteResult, progressResult, commonPrayersResult] =
-    await Promise.all([
-      supabase
-        .from('saint_prayers')
-        .select('id, slug, title, kind, note, sort_order')
-        .eq('saint_id', saint.id)
-        .order('sort_order', { ascending: true })
-        .order('slug', { ascending: true }),
-      supabase
-        .from('saint_novenas')
-        .select('id, title, when_prayed')
-        .eq('saint_id', saint.id)
-        .maybeSingle(),
-      supabase
-        .from('user_favourites')
-        .select('saint_id')
-        .eq('user_id', userId)
-        .eq('saint_id', saint.id)
-        .maybeSingle(),
-      supabase
-        .from('user_novena_progress')
-        .select('completed_days')
-        .eq('user_id', userId)
-        .eq('saint_id', saint.id)
-        .maybeSingle(),
-      supabase
-        .from('daily_prayers')
-        .select('id, slug, title, kind, note')
-        .eq('status', 'published')
-        .eq('category', 'common')
-        .order('sort_order', { ascending: true })
-        .limit(3),
-    ]);
-
-  if (prayersResult.error) {
-    console.error('loadSaintDetailData prayers query failed', prayersResult.error.code);
-  }
-  if (novenaResult.error) {
-    console.error('loadSaintDetailData novena query failed', novenaResult.error.code);
-  }
   if (favouriteResult.error) {
     console.error('loadSaintDetailData favourite query failed', favouriteResult.error.code);
   }
   if (progressResult.error) {
     console.error('loadSaintDetailData novena progress query failed', progressResult.error.code);
   }
-  if (commonPrayersResult.error) {
-    console.error('loadSaintDetailData common prayers query failed', commonPrayersResult.error.code);
-  }
 
   const completedDays = Array.from({ length: 9 }, (_, index) =>
     Boolean(progressResult.data?.completed_days?.[index]),
   );
 
+  const commonPrayers: CommonDailyPrayerSummary[] = dailyPrayers
+    .filter((prayer) => prayer.category === 'common')
+    .slice(0, 3)
+    .map((prayer) => ({
+      id: prayer.id,
+      slug: prayer.slug,
+      title: prayer.title,
+      kind: prayer.kind,
+      note: prayer.note,
+    }));
+
   return {
-    saint: saint as SaintDetailRecord,
-    prayers: (prayersResult.data ?? []) as SaintPrayerSummary[],
-    novena: (novenaResult.data ?? null) as SaintNovenaSummary | null,
+    saint: detail.saint as SaintDetailRecord,
+    prayers: detail.prayers,
+    novena: detail.novena,
     isFavourite: Boolean(favouriteResult.data),
     completedDays,
-    commonPrayers: (commonPrayersResult.data ?? []) as CommonDailyPrayerSummary[],
+    commonPrayers,
   };
 }

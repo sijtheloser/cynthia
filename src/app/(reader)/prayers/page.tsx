@@ -2,10 +2,10 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { PrayersHubClient, type PrayersHubTab } from '@/components/reader/PrayersHubClient';
 import { SignInGate } from '@/components/reader/SignInGate';
-import { getCurrentUser } from '@/lib/auth/guards';
+import { getCurrentUser, getCurrentUserProfile } from '@/lib/auth/guards';
 import { safeNextPath } from '@/lib/auth/safe-next-path';
 import { loadPrayersHubData } from '@/lib/saints/prayer-queries';
-import { loadReaderProfileIdentity } from '@/lib/saints/queries';
+import { toReaderProfileIdentity } from '@/lib/saints/queries';
 import { resolveLocalCalendarParts } from '@/lib/saints/rotation';
 
 export const dynamic = 'force-dynamic';
@@ -62,10 +62,11 @@ export default async function PrayersPage({ searchParams }: PrayersPageProps) {
     day: localNow.day,
   };
 
-  const [data, profileIdentity] = await Promise.all([
+  const [data, profile] = await Promise.all([
     loadPrayersHubData(supabase, user.id, activeDate),
-    loadReaderProfileIdentity(supabase, user.id),
+    getCurrentUserProfile(),
   ]);
+  const profileIdentity = toReaderProfileIdentity(profile);
 
   return (
     <PrayersHubClient

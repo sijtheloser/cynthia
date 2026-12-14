@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ReaderPrefsSync, type ThemePreference } from '@/components/reader/ReaderPrefsSync';
-import { requireAdmin } from '@/lib/auth/guards';
+import { getCurrentUserProfile, requireAdmin } from '@/lib/auth/guards';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,13 +10,8 @@ export default async function AdminLayout({
 }: Readonly<{
   children: ReactNode;
 }>) {
-  const { supabase, user } = await requireAdmin();
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('email, display_name, reader_step, theme_pref')
-    .eq('id', user.id)
-    .maybeSingle();
+  const { user } = await requireAdmin();
+  const profile = await getCurrentUserProfile();
 
   const rawStep = profile?.reader_step ?? 1;
   const readerStep = Number.isInteger(rawStep) && rawStep >= 0 && rawStep <= 3 ? rawStep : 1;

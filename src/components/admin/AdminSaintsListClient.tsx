@@ -394,6 +394,7 @@ export function AdminSaintsListClient({ saints }: AdminSaintsListClientProps) {
                   {!isDraft ? (
                     <Link
                       href={`/saints/${saint.slug}`}
+                      prefetch={false}
                       className="inline-flex min-h-[44px] items-center justify-center rounded-full border px-4 text-sm font-semibold transition active:scale-[0.98]"
                       style={{
                         background: 'var(--surface)',
@@ -407,6 +408,7 @@ export function AdminSaintsListClient({ saints }: AdminSaintsListClientProps) {
 
                   <Link
                     href={`/admin/saints/${saint.id}`}
+                    prefetch={false}
                     className="inline-flex min-h-[44px] items-center justify-center rounded-full px-5 text-sm font-semibold transition active:scale-[0.98]"
                     style={{
                       background: 'var(--action)',

@@ -1,7 +1,8 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { requireAdmin } from '@/lib/auth/guards';
+import { CATALOG_TAGS, dailyPrayerDetailTag } from '@/lib/saints/catalog-cache';
 import {
   DailyPrayerIdInputSchema,
   DRAFT_PRAYER_PLACEHOLDER,
@@ -141,6 +142,11 @@ export async function saveDailyPrayerAction(
     saved = data;
   }
 
+  revalidateTag(CATALOG_TAGS.prayers);
+  revalidateTag(dailyPrayerDetailTag(saved.slug));
+  if (existing && existing.slug !== saved.slug) {
+    revalidateTag(dailyPrayerDetailTag(existing.slug));
+  }
   revalidatePath('/');
   revalidatePath('/prayers');
   revalidatePath(`/prayers/${saved.slug}`);
@@ -197,6 +203,8 @@ export async function unpublishDailyPrayerAction(
     return { ok: false, error: 'Could not unpublish prayer. Please try again.' };
   }
 
+  revalidateTag(CATALOG_TAGS.prayers);
+  revalidateTag(dailyPrayerDetailTag(existing.slug));
   revalidatePath('/');
   revalidatePath('/prayers');
   revalidatePath(`/prayers/${existing.slug}`);
@@ -282,6 +290,7 @@ export async function reorderDailyPrayerAction(
     }
   }
 
+  revalidateTag(CATALOG_TAGS.prayers);
   revalidatePath('/');
   revalidatePath('/prayers');
   revalidatePath('/admin/prayers');
@@ -321,6 +330,8 @@ export async function deleteDailyPrayerAction(
     return { ok: false, error: 'Could not delete prayer. Please try again.' };
   }
 
+  revalidateTag(CATALOG_TAGS.prayers);
+  revalidateTag(dailyPrayerDetailTag(existing.slug));
   revalidatePath('/');
   revalidatePath('/prayers');
   revalidatePath(`/prayers/${existing.slug}`);

@@ -4,13 +4,9 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { AccountAvatarLink } from '@/components/reader/AccountAvatarLink';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
+import { filterSaintsCatalog, formatCountdownLabel } from '@/lib/saints/catalog-helpers';
 import { formatFeastLabel, getSaintTeaser } from '@/lib/saints/format';
-import {
-  filterSaintsCatalog,
-  formatCountdownLabel,
-  type ReaderProfileIdentity,
-  type SaintLibraryItem,
-} from '@/lib/saints/queries';
+import type { ReaderProfileIdentity, SaintLibraryItem } from '@/lib/saints/queries';
 import { daysUntilFeast, type CalendarDateParts } from '@/lib/saints/rotation';
 
 const SAINTS_PAGE_SIZE = 36;
@@ -326,12 +322,13 @@ export function SaintsLibraryClient({
                 activeDate,
               );
               const feastLabel = formatFeastLabel(saint.feast_month, saint.feast_day);
-              const teaserText = saint.subtitle?.trim() || getSaintTeaser(saint.teaser, saint.background, 110);
+              const teaserText = saint.subtitle?.trim() || getSaintTeaser(saint.teaser, '', 110);
 
               return (
                 <li key={saint.id}>
                   <Link
                     href={`/saints/${saint.slug}`}
+                    prefetch={false}
                     className="card-surface flex min-h-[84px] items-center gap-3.5 p-3.5 transition active:scale-[0.99]"
                   >
                     <SaintPortrait

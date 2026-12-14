@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { PrayerReader } from '@/components/reader/PrayerReader';
 import { SignInGate } from '@/components/reader/SignInGate';
-import { getCurrentUser } from '@/lib/auth/guards';
+import { getCurrentUser, getCurrentUserProfile } from '@/lib/auth/guards';
 import { safeNextPath } from '@/lib/auth/safe-next-path';
 import {
   buildPrayerOgMetadata,
@@ -53,7 +53,13 @@ export default async function DailyPrayerPage({ params }: DailyPrayerPageProps) 
     );
   }
 
-  const data = await loadDailyPrayerReaderData(supabase, user.id, slug);
+  const profile = await getCurrentUserProfile();
+  const data = await loadDailyPrayerReaderData(
+    supabase,
+    user.id,
+    slug,
+    profile?.reader_step ?? null,
+  );
   if (!data) {
     notFound();
   }

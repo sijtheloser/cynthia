@@ -75,6 +75,7 @@ export type Database = {
           message_source: string | null;
           message_text: string | null;
           portrait_path: string | null;
+          portrait_has_thumb: boolean;
           portrait_alt: string;
           portrait_credit: string | null;
           portrait_pos_x: number;
@@ -107,6 +108,7 @@ export type Database = {
           message_source?: string | null;
           message_text?: string | null;
           portrait_path?: string | null;
+          portrait_has_thumb?: boolean;
           portrait_alt?: string;
           portrait_credit?: string | null;
           portrait_pos_x?: number;
@@ -139,6 +141,7 @@ export type Database = {
           message_source?: string | null;
           message_text?: string | null;
           portrait_path?: string | null;
+          portrait_has_thumb?: boolean;
           portrait_alt?: string;
           portrait_credit?: string | null;
           portrait_pos_x?: number;
@@ -536,6 +539,22 @@ export type Database = {
           title: string;
           subtitle: string | null;
           when_prayed: string | null;
+        }[];
+      };
+      get_catalog_version: {
+        Args: { [_ in never]: never };
+        Returns: {
+          saints_count: number;
+          saints_max_updated_at: string | null;
+          daily_prayers_count: number;
+          daily_prayers_max_updated_at: string | null;
+          saint_prayers_count: number;
+          saint_prayers_max_updated_at: string | null;
+          saint_novenas_count: number;
+          saint_novenas_max_updated_at: string | null;
+          standalone_novenas_count: number;
+          standalone_novenas_max_updated_at: string | null;
+          latest_updated_at: string | null;
         }[];
       };
     };

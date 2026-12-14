@@ -1,17 +1,12 @@
 import Link from 'next/link';
 import { AccountSettings, type ThemePref } from '@/components/reader/AccountSettings';
-import { requireUser } from '@/lib/auth/guards';
+import { getCurrentUserProfile, requireUser } from '@/lib/auth/guards';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AccountPage() {
-  const { supabase, user } = await requireUser('/account');
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('email, first_name, last_name, display_name, role, reader_step, theme_pref')
-    .eq('id', user.id)
-    .maybeSingle();
+  const { user } = await requireUser('/account');
+  const profile = await getCurrentUserProfile();
 
   const role = profile?.role === 'admin' ? 'admin' : 'user';
   const themePref: ThemePref =

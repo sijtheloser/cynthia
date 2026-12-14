@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { PrayerReader } from '@/components/reader/PrayerReader';
 import { SignInGate } from '@/components/reader/SignInGate';
-import { getCurrentUser } from '@/lib/auth/guards';
+import { getCurrentUser, getCurrentUserProfile } from '@/lib/auth/guards';
 import { safeNextPath } from '@/lib/auth/safe-next-path';
 import {
   buildPrayerOgMetadata,
@@ -46,7 +46,14 @@ export default async function SaintPrayerDetailPage({
     );
   }
 
-  const data = await loadSaintPrayerReaderData(supabase, user.id, slug, prayerSlug);
+  const profile = await getCurrentUserProfile();
+  const data = await loadSaintPrayerReaderData(
+    supabase,
+    user.id,
+    slug,
+    prayerSlug,
+    profile?.reader_step ?? null,
+  );
   if (!data) {
     notFound();
   }

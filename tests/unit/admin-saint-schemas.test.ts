@@ -17,10 +17,12 @@ import {
 } from '@/lib/saints/standalone-novena-schemas';
 
 const mockRevalidatePath = vi.fn();
+const mockRevalidateTag = vi.fn();
 const mockRequireAdmin = vi.fn();
 
 vi.mock('next/cache', () => ({
   revalidatePath: (...args: unknown[]) => mockRevalidatePath(...args),
+  revalidateTag: (...args: unknown[]) => mockRevalidateTag(...args),
 }));
 
 vi.mock('@/lib/auth/guards', () => ({
@@ -327,6 +329,7 @@ describe('Standalone novena CMS schemas', () => {
 describe('Admin saint Server Actions', () => {
   beforeEach(() => {
     mockRevalidatePath.mockReset();
+    mockRevalidateTag.mockReset();
     mockRequireAdmin.mockReset();
   });
 
@@ -422,6 +425,8 @@ describe('Admin saint Server Actions', () => {
     );
 
     expect(storageRemoveMock).toHaveBeenCalledWith([VALID_PORTRAIT_A]);
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:saints');
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:saint:joseph-original');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/saints');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/prayers');
@@ -528,6 +533,8 @@ describe('Admin saint Server Actions', () => {
       },
     ]);
     expect(updatePayloads[0]).not.toHaveProperty('published_at');
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:saints');
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:saint:francis');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/saints/francis');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/api/og/saint/francis');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/admin/saints');
@@ -587,6 +594,8 @@ describe('Admin saint Server Actions', () => {
       slug: 'padre-pio',
     });
     expect(storageRemoveMock).toHaveBeenCalledWith([VALID_PORTRAIT_A]);
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:saints');
+    expect(mockRevalidateTag).toHaveBeenCalledWith('catalog:saint:padre-pio');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/saints/padre-pio');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/api/og/saint/padre-pio');
     expect(mockRevalidatePath).toHaveBeenCalledWith('/admin/saints');

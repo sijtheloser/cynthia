@@ -1,8 +1,9 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth/guards';
+import { CATALOG_TAGS, standaloneNovenaDetailTag } from '@/lib/saints/catalog-cache';
 import {
   cleanDraftNovenaDays,
   cleanDraftNovenaInvocation,
@@ -30,6 +31,11 @@ const SetStandaloneNovenaStatusInputSchema = StandaloneNovenaIdInputSchema.exten
 });
 
 function revalidateStandaloneNovenaRoutes(slug: string, id: string, previousSlug?: string | null) {
+  revalidateTag(CATALOG_TAGS.novenas);
+  revalidateTag(standaloneNovenaDetailTag(slug));
+  if (previousSlug && previousSlug !== slug) {
+    revalidateTag(standaloneNovenaDetailTag(previousSlug));
+  }
   revalidatePath('/');
   revalidatePath('/prayers');
   revalidatePath(`/prayers/novenas/${slug}`);

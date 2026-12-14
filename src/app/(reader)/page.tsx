@@ -4,14 +4,14 @@ import { cookies } from 'next/headers';
 import { AccountAvatarLink } from '@/components/reader/AccountAvatarLink';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
 import { LandingPage } from '@/components/reader/LandingPage';
-import { getCurrentUser } from '@/lib/auth/guards';
+import { getCurrentUser, getCurrentUserProfile } from '@/lib/auth/guards';
 import { safeNextPath } from '@/lib/auth/safe-next-path';
 import { formatFeastLabel, getSaintTeaser, stripSaintHonorific } from '@/lib/saints/format';
 import {
   formatCountdownLabel,
   formatPersonalGreeting,
-  loadReaderProfileIdentity,
   loadTodayScreenData,
+  toReaderProfileIdentity,
   type DailyPrayerCategory,
 } from '@/lib/saints/queries';
 import { parseStrictDateParam, resolveLocalCalendarParts } from '@/lib/saints/rotation';
@@ -78,10 +78,11 @@ export default async function TodayPage({ searchParams }: TodayPageProps) {
     day: localNow.day,
   };
 
-  const [data, profileIdentity] = await Promise.all([
+  const [data, profile] = await Promise.all([
     loadTodayScreenData(supabase, user.id, activeDate, localNow.hour),
-    loadReaderProfileIdentity(supabase, user.id),
+    getCurrentUserProfile(),
   ]);
+  const profileIdentity = toReaderProfileIdentity(profile);
   const { hero, isFeast, coFeastSaints, dailyPrayerShortcut, activeNovenas, upcomingFeasts } = data;
   const favouriteSet = new Set(data.favouriteSaintIds);
   const heroShortName = hero ? stripSaintHonorific(hero.name) : '';
@@ -323,7 +324,7 @@ export default async function TodayPage({ searchParams }: TodayPageProps) {
                   {hero.name}
                 </h2>
                 <p className="line-clamp-3 text-sm leading-relaxed" style={{ color: '#e8eef7' }}>
-                  {getSaintTeaser(hero.teaser, hero.background)}
+                  {getSaintTeaser(hero.teaser, hero.subtitle)}
                 </p>
                 <span
                   className="inline-flex items-center gap-1.5 pt-1 text-sm font-semibold"
@@ -509,6 +510,7 @@ export default async function TodayPage({ searchParams }: TodayPageProps) {
                 <li key={saint.id}>
                   <Link
                     href={`/saints/${saint.slug}`}
+                    prefetch={false}
                     className="card-surface flex min-h-[68px] items-center gap-3.5 p-3 transition active:scale-[0.99]"
                   >
                     <SaintPortrait
