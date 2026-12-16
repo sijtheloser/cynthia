@@ -160,7 +160,7 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 - [x] Task 33: `ETag` / Cooldown Offline Pack Sync, Prompt First-Time Readiness & Scoped Idle Warming (Phase 4)
 - [x] Task 34: `latin`+`latin-ext` `.woff2` Font Subsetting, `sharp` `256px` Thumbnails (Zero-404 + Backfill/Cleanup) & Main-Thread Polish (Phase 5)
 
-**Checkpoint 8 — Complete (Merged Locally into `main` — Pending `git push origin main` Approval):** `origin/perf/system-design` (`fd30e6a`) fast-forward merged into local `main` (`d3da99f..fd30e6a`) following user approval, `vercel.json` (`sin1`) active, additive Milestone 8 migration applied to live Supabase (`ap-southeast-1`), portrait thumbnails backfilled locally (`4 succeeded, 0 failed`), and `npm run lint`, `npm run typecheck`, `npm test` (29 files / 233 tests), and `npm run build` verified green on `main` (with full `test:rls` 8/8 and `test:e2e` 13/13 verified on `perf/system-design` prior to adding `vercel.json`); awaiting explicit user approval to push `main` to GitHub for Vercel Production deployment.
+**Checkpoint 8 — Complete (Pushed to `origin/main` for Vercel Production Deployment):** `origin/perf/system-design` (`fd30e6a`) merged into `main`, `vercel.json` (`sin1`) active, additive Milestone 8 migration applied to live Supabase (`ap-southeast-1`), portrait thumbnails backfilled locally (`4 succeeded, 0 failed`), full verification green (`lint`, `typecheck`, `test` 29 files / 233 tests, `test:rls` 8/8, `test:e2e` 13/13, `build`), `perf/system-design` branch and temporary stash cleaned up, and `main` pushed to GitHub.
 
 ## Parallelization Opportunities
 

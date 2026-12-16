@@ -14,10 +14,10 @@ Before making any edits, spawning `/swarm` workers, or creating commits, read th
 
 ## 2. Current Project & Review/Git State
 
-- **Active Branch:** `main` (fast-forward merged from `origin/perf/system-design` at `fd30e6a` on top of `d3da99f`, followed by Checkpoint 8 tracking commit).
+- **Active Branch:** `main` (fast-forward merged from `origin/perf/system-design` at `fd30e6a` on top of `d3da99f`, followed by Checkpoint 8 tracking commits and push to `origin/main`).
 - **Active Milestone:** **Milestone 8 — System Design & Performance Optimization** complete (all Milestones 1–8 / Tasks 1–34 / Checkpoints 1–8 complete).
-- **Review / Git State:** `Merged & committed locally on main (working tree clean) — pending explicit user approval for git push origin main`.
-- **Merged Milestone 8 Commits (`d0fe48a..fd30e6a`):**
+- **Review / Git State:** `Committed, pushed & clean on origin/main — ready for next milestone`.
+- **Merged Milestone 8 Commits (`d0fe48a..fd30e6a` + tracking):**
   - `d0fe48a`: Milestone 8 performance architecture spec and paused `add-saint` workflow
   - `04c028f`: Milestone 8 session handoff
   - `1d66aea`: Request deduplication, query diet, and two-tier catalog cache (`Tasks 30–31`)
@@ -26,8 +26,9 @@ Before making any edits, spawning `/swarm` workers, or creating commits, read th
   - `26c772d`: Milestone 8 Tasks 32–34 tracking & `AGENTS.md` update
   - `e1d872f`: `vercel.json` `sin1` region pin matching `ap-southeast-1` Supabase
   - `fd30e6a`: Checkpoint 8 side-by-side comparison and Vercel Preview handoff
-  - Plus Checkpoint 8 tracking & handoff commit on `main` (`origin/main` remains at `d3da99f` until user approves pushing).
-- **Isolated Local Branch/Stash Note:** Unpushed local commit `6271a69` (`chore: ignore local saintly-ops workspace MCP plugin`) and `stash@{0}` (`pre-merge: local .gitignore revert of saintly-ops`) remain isolated on `perf/system-design` and were intentionally excluded from `main`.
+  - `97a3267`: Checkpoint 8 completion update in `tasks/todo.md`, `tasks/plan.md`, and `handoff.md`
+  - Plus the Milestone 8 production push & branch cleanup tracking commit on `main`.
+- **Branch & Stash Cleanup:** Local and remote `perf/system-design` deleted, and temporary `.gitignore` stash (`pre-merge: local .gitignore revert of saintly-ops`) dropped.
 - **Verification Results on `main` (Post-Merge):**
   - `npm run lint`: passed (0 errors)
   - `npm run typecheck`: passed (0 errors)
@@ -42,12 +43,7 @@ Before making any edits, spawning `/swarm` workers, or creating commits, read th
 
 ## 3. Where & What to Work On Next
 
-### Pending User Push & Cleanup Approval
-1. **Push `main` to GitHub (`git push origin main`):**
-   - Only run with explicit user approval; triggers Vercel Production deployment with `vercel.json` (`regions: ["sin1"]`) and all Milestone 8 optimizations.
-2. **Optional Branch & Stash Cleanup:**
-   - Upon explicit user approval, delete local/remote `perf/system-design` (`git branch -D perf/system-design`, `git push origin --delete perf/system-design`) and drop `stash@{0}` (`git stash drop stash@{0}`).
-3. **Optional Live Thumbnail Backfill:**
+1. **Optional Live Thumbnail Backfill:**
    - Existing live saint portraits safely fall back to full-size images (`portrait_has_thumb = false`, zero `404`s) until `npm run backfill:thumbnails` is run once from an untracked shell pointed at live Supabase (`NEXT_PUBLIC_SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`).
-4. **Next Feature / Milestone:**
-   - All v1 + Milestone 8 work is complete; ready for the next user-directed feature or milestone.
+2. **Next Feature / Milestone:**
+   - All v1 + Milestone 8 work is complete and pushed to `origin/main`; no open tasks remain in `tasks/todo.md`. Ready for the next user-directed feature or milestone.
