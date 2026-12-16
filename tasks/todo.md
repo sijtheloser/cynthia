@@ -691,6 +691,6 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 **Estimated scope:** Large
 
 ### Checkpoint 8: Performance & Side-by-Side Comparison Gate
-- [ ] Re-run production baseline measurements on `perf/system-design` and compare before/after numbers against `main`.
-- [ ] Run full verification suite: `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:rls`, `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e`, and `npm run build`.
+- [x] Re-run production baseline measurements on `perf/system-design` and compare before/after numbers against `main`.
+- [x] Run full verification suite: `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:rls`, `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e`, and `npm run build`.
 - [ ] User compares `main` (port `3000` / live prod) vs `perf/system-design` (port `3001` / Vercel Preview) side-by-side and explicitly approves merging to `main` before deployment.

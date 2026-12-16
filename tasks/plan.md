@@ -160,7 +160,7 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 - [x] Task 33: `ETag` / Cooldown Offline Pack Sync, Prompt First-Time Readiness & Scoped Idle Warming (Phase 4)
 - [x] Task 34: `latin`+`latin-ext` `.woff2` Font Subsetting, `sharp` `256px` Thumbnails (Zero-404 + Backfill/Cleanup) & Main-Thread Polish (Phase 5)
 
-**Checkpoint 8 — Performance & Comparison Gate:** Before/after measurements recorded; full `lint`, `typecheck`, `test`, `test:rls`, `test:e2e`, and `build` pass on `perf/system-design`; user has compared `main` vs `perf/system-design` (locally and/or Vercel Preview) and explicitly approved merging to `main`.
+**Checkpoint 8 — Performance & Comparison Gate (Automated Verification, `sin1` Pin & Live DB Migration Applied — Pushed to `perf/system-design` for Vercel Preview Comparison):** Before/after production measurements recorded (`main` `d3da99f` vs `perf/system-design` `26c772d`), `vercel.json` (`sin1`) added, additive Milestone 8 migration applied to live Supabase (`ap-southeast-1`), portrait thumbnails backfilled locally (`4 succeeded, 0 failed`), and full `lint`, `typecheck`, `test` (29 files / 233 tests), `test:rls` (1 file / 8 tests), `test:e2e` (13/13 tests), and `build` pass on `perf/system-design`; pushed to `origin/perf/system-design` awaiting user Vercel Preview comparison and merge approval into `main`.
 
 ## Parallelization Opportunities
 
