@@ -18,6 +18,7 @@ Build **SAINTLY**, a mobile-first Catholic devotional Progressive Web App (PWA) 
 - **Auth-Guarded Offline PWA:** Serwist splits HTML vs `RSC: 1` caches, refuses to cache unauthenticated Sign-In Gates (`X-Saintly-Auth: authenticated` guard), keeps `/admin/**`, `/account`, `/login`, `/auth/**` strictly `NetworkOnly`, syncs an authenticated `IndexedDB` offline bundle/queue, and purges all user caches/storage cleanly on Sign Out.
 - **Full Liturgical-Year Catalog, Expanded Prayers & Standalone Novenas (Milestone 7):** Additive migration (`20261206000001_standalone_novenas_and_optional_portraits.sql`) relaxes `saints_published_completeness` so saints without an uploaded portrait can publish cleanly using the Marian monogram hero (`portrait_path = null`), adds `public.standalone_novenas` + `public.user_standalone_novena_progress` + `get_standalone_novena_og_preview` with InitPlan RLS, unifies saint and standalone novenas across `/`, `/prayers`, `/prayers/novenas/[slug]`, and offline sync, adds `/admin/novenas` + 365-day Saints/Admin catalog pagination & filters, expands `SEED_DAILY_PRAYERS` to ~24 verified public-domain prayers + 5 core standalone novenas + ~15–20 curated saint novenas/traditional prayers, and provides a local zero-new-dependency `npm run import:saints` CLI (`mycatholic.life`) that keeps verbatim third-party biographies out of Git while storing `source_url` attribution.
 - **System Design & Performance Optimization (Milestone 8 — Branch `perf/system-design`):** Isolates all performance work on `perf/system-design` (keeping `main` untouched until side-by-side local + Vercel Preview comparison passes user review). Introduces Vercel ↔ Supabase region alignment verification, per-request React `cache()` auth/profile deduplication, `prefetch={false}` on high-cardinality list links, query payload trimming, a two-tier read architecture (`unstable_cache` + `revalidateTag` split into lean < 2 MB catalog indexes and per-slug detail keys behind `getCurrentUser()`, plus dynamic RLS user state, additive indexes, `saints.portrait_has_thumb`, and `get_catalog_version()` RPC), `loading.tsx` skeletons + `staleTimes` + local Story/Prayers tab switch + optimistic mutations, `ETag`/cooldown offline sync (with prompt first-time readiness), and `latin`/`latin-ext` `.woff2` font subsetting + `sharp` `256px` thumbnails (zero-404 flag + orphan cleanup).
+- **Public-Domain Saint Portrait Sourcing & Sync Pipeline (Milestone 9):** Adds a fail-closed Wikimedia Commons / Wikidata portrait sourcing and local attachment workflow (`npm run find:portraits` + `src/lib/saints/wikimedia-portraits.ts`) accepting strictly `Public Domain` / `CC0` > `CC BY` > `CC BY-SA` (rejecting `NonFree`, `Fair use`, `-NC`, `-ND`, and unverified licenses), selecting `1280px` raster `thumburl` renders for oversized masters, writing a gitignored `imports/portrait-candidates/` visual review contact sheet (`review.html`), and promoting visually verified candidates into `imports/portraits/` alongside a Zod-validated `credits.json` sidecar + `--no-calendar` / `--update-credits` flags in `scripts/upsert-saint.ts`. Leaves existing Marian monogram fallback UI untouched, uses zero AI-generated artwork, never hotlinks Wikimedia URLs in production, and keeps paused `tasks/saints-calendar.md` untouched.
 
 ## Dependency Graph
 
@@ -92,6 +93,15 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
         └── Latin WOFF2 Font Subsets, Sharp 256px Thumbnails & Main-Thread Polish (34)
               │
               ▼ [Checkpoint 8: Side-by-Side Comparison & Merge Gate]
+  Wikimedia License/Scoring Library & Credits Sidecar (35)
+        │
+        ▼
+  find:portraits CLI & upsert-saint Credits/--no-calendar Upgrades (36)
+        │
+        ▼
+  Local December Portrait Sync, Sourcing, Visual Review & Full Gate (37)
+        │
+        ▼ [Checkpoint 9: Public-Domain Portrait Pipeline Complete]
 ```
 
 ## Task List
@@ -162,6 +172,13 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 
 **Checkpoint 8 — Complete (Pushed to `origin/main` for Vercel Production Deployment):** `origin/perf/system-design` (`fd30e6a`) merged into `main`, `vercel.json` (`sin1`) active, additive Milestone 8 migration applied to live Supabase (`ap-southeast-1`), portrait thumbnails backfilled locally (`4 succeeded, 0 failed`), full verification green (`lint`, `typecheck`, `test` 29 files / 233 tests, `test:rls` 8/8, `test:e2e` 13/13, `build`), `perf/system-design` branch and temporary stash cleaned up, and `main` pushed to GitHub.
 
+### Milestone 9: Public-Domain Saint Portrait Sourcing & Sync Pipeline
+- [x] Task 35: Wikimedia Commons / Wikidata License-Safe Portrait Library & Credits Sidecar
+- [x] Task 36: Portrait Finder CLI (`find:portraits`) & `upsert-saint.ts` Credits / `--no-calendar` Sync Upgrades
+- [x] Task 37: Local December Portrait Sync, Public-Domain Sourcing, Visual Verification & Full Gate
+
+**Checkpoint 9 — Public-Domain Portrait Pipeline Complete:** `wikimedia-portraits` and `local-portraits` unit tests pass, `find:portraits` and `sync:portraits -- --no-calendar` attach visually verified open-licensed portraits to local December saints (leaving saints without acceptable artwork on the Marian monogram fallback), `tasks/saints-calendar.md` remains untouched, zero third-party media enters Git, and `lint`, `typecheck`, `test`, and `build` pass cleanly.
+
 ## Parallelization Opportunities
 
 - **Must be sequential:** Tasks 1 -> 2 -> 3 (foundation & schema), Tasks 4 -> 5 (auth clients before login/gate), Tasks 16 -> 17 -> 18 (offline SW before full E2E), Tasks 19 -> (20 ║ 21) -> 22 -> 23 (Milestone 6 schema & shared helpers before UI/actions; `PasswordChecklist` from Task 21 reused in Task 22 & Task 23), and Tasks 24 -> (25 ║ 26 ║ 27) -> 28 (Milestone 7 migration/types/schemas before downstream reader, admin, and seed/importer slices; full verification & E2E in Task 28 after Slices 7.2–7.4 land).
@@ -170,6 +187,7 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 - **Safe to parallelize in Milestone 6:** **Task 20 (Landing Page & Preview Gate)** and **Task 21 (3-Step `/register` & `PasswordChecklist`)** touch strictly disjoint files once Task 19 lands, and can be executed concurrently via **`/swarm`** with 2 dedicated workers (`workspace: "share"`).
 - **Safe to parallelize in Milestone 7:** Once Task 24 lands, **Task 25 (Standalone Novenas Reader, Actions & Offline Sync)**, **Task 26 (`/admin/novenas` CMS & 365-Day Catalog Ergonomics)**, and **Task 27 (Expanded Prayers, Curated Novenas Seed & Local Importer CLI)** touch disjoint file sets and can run concurrently via **`/swarm`** (`workspace: "share"`), with the coordinator keeping shared root files (`package.json`, `tasks/*`, `handoff.md`) centrally integrated.
 - **Safe to parallelize in Milestone 8:** Once Tasks 29 -> 30 -> 31 establish the baseline, deduplication, and two-tier catalog cache, **Task 32 (Navigation & Optimistic UX)**, **Task 33 (Offline Sync & Warming)**, and **Task 34 (Fonts, `sharp` Thumbnails & Main-Thread Polish)** can run in parallel via `/swarm` (`workspace: "share"`) if file ownership of `next.config.ts`, `SaintPortrait.tsx`, and `OfflineSyncProvider.tsx` is kept disjoint.
+- **Sequential in Milestone 9:** Tasks 35 -> 36 -> 37 run sequentially (`wikimedia-portraits.ts` and `credits.json` schemas in Task 35 are consumed directly by `find:portraits` and `upsert-saint.ts` in Task 36, which are then executed and visually verified on local December saints in Task 37).
 
 ## Risks and Mitigations
 
@@ -188,3 +206,4 @@ Reader Shell & Today (8)   Saints Library & Detail (9)   Prayers & Reader (10)
 | Next.js 2 MB Data Cache per-entry ceiling silently skipping oversized `unstable_cache` payloads | High | Split cached catalog into lean list indexes (metadata/excerpts only, < 250 KB) and per-slug detail entries, invoked strictly after `getCurrentUser()` with `service_role` + test fallback. |
 | Viewport `<Link>` prefetch storms firing dozens of Auth/DB checks on 365-item lists | Med | Set `prefetch={false}` on high-cardinality list cards (`SaintsLibraryClient`, `PrayersHubClient`, `FavouriteSaintCard`, `AdminSaintsListClient`, Today's upcoming feasts) while keeping prefetch on `TabBar` and hero card. |
 | Speculative `<uuid>-thumb.jpg` 404s or orphan thumbnails left in Supabase Storage | Med | Gate thumbnail URLs via additive `saints.portrait_has_thumb boolean not null default false` + `scripts/backfill-thumbnails.ts` backfill, and delete both `<uuid>.jpg` and `<uuid>-thumb.jpg` on replace/delete. |
+| Wikimedia license misattribution, non-portrait clutter, or touching paused `tasks/saints-calendar.md` | Med | Enforce fail-closed license allowlist (`PD`/`CC0` > `CC BY` > `CC BY-SA`; reject `NonFree`/`Fair use`/`NC`/`ND`), non-portrait scoring penalties, mandatory visual check via gitignored `review.html` before `--promote`, and `--no-calendar` on `sync:portraits`. |

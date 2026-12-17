@@ -694,3 +694,62 @@ Follows [tasks/plan.md](./plan.md) and [docs/spec/saintly-v1.md](../docs/spec/sa
 - [x] Re-run production baseline measurements on `perf/system-design` and compare before/after numbers against `main`.
 - [x] Run full verification suite: `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:rls`, `NO_PROXY=localhost,127.0.0.1,::1 npm run test:e2e`, and `npm run build`.
 - [x] User compares `main` (port `3000` / live prod) vs `perf/system-design` (port `3001` / Vercel Preview) side-by-side and explicitly approves merging to `main` before deployment.
+
+---
+
+## Milestone 9: Public-Domain Saint Portrait Sourcing & Sync Pipeline
+
+### Task 35: Wikimedia Commons / Wikidata License-Safe Portrait Library & Credits Sidecar
+**Description:** Build `src/lib/saints/wikimedia-portraits.ts` with strict Wikimedia host allowlisting (`isAllowedWikimediaUrl`), HTML/entity stripping (`stripWikimediaHtml`), fail-closed license classification (`classifyWikimediaLicense` ranking `PD` > `CC0` > `CC BY` > `CC BY-SA` while rejecting `NonFree`, `Fair use`, `-NC`, `-ND`, `All rights reserved`, and unverified licenses), safe `1280px` raster `thumburl` selection (`selectBestDownloadUrl`), house-style attribution formatting (`formatPortraitCredit`), saint query & summary relevance matching (`buildSaintSearchQueries`, `isRelevantSaintSummary`), candidate scoring (`scorePortraitCandidate`), and XSS-safe local contact-sheet rendering (`renderPortraitReviewHtml`). Extend `src/lib/saints/local-portraits.ts` with Zod-validated `credits.json` manifest parsing (`parsePortraitCreditsManifest`, `lookupPortraitCredit`), and add comprehensive unit tests in `tests/unit/wikimedia-portraits.test.ts` and `tests/unit/local-portraits.test.ts`.
+**Acceptance criteria:**
+- [x] `classifyWikimediaLicense` accepts only `PD`, `CC0`, `CC BY`, and `CC BY-SA` (rejecting all `NonFree`, `Fair use`, `NC`, `ND`, GFDL-only, and missing/unknown licenses).
+- [x] `selectBestDownloadUrl` rejects SVGs/GIFs/external hosts and selects `thumburl` for oversized museum scans or TIFFs.
+- [x] `scorePortraitCandidate`, `formatPortraitCredit`, `buildSaintSearchQueries`, `isRelevantSaintSummary`, `renderPortraitReviewHtml`, and `local-portraits.ts` sidecar helpers pass unit tests with zero `any` types.
+**Verification:**
+- [x] `npm test` passes (`tests/unit/wikimedia-portraits.test.ts` and `tests/unit/local-portraits.test.ts`)
+**Dependencies:** Checkpoint 8
+**Files likely touched:**
+- `src/lib/saints/wikimedia-portraits.ts`
+- `src/lib/saints/local-portraits.ts`
+- `tests/unit/wikimedia-portraits.test.ts`
+- `tests/unit/local-portraits.test.ts`
+**Estimated scope:** Medium
+
+### Task 36: Portrait Finder CLI (`find:portraits`) & `upsert-saint.ts` Credits / `--no-calendar` Sync Upgrades
+**Description:** Update `scripts/upsert-saint.ts` (preserving `--replace-prayers`) to add `--no-calendar` (keeping paused `tasks/saints-calendar.md` untouched), `--update-credits` (updating `portrait_credit`, `portrait_alt`, and `portrait_pos_x`/`portrait_pos_y` from `imports/portraits/credits.json` without re-uploading unchanged Storage objects), and automatic `credits.json` sidecar ingestion during `--sync-portraits` and `--file=` upserts. Create `scripts/find-portraits.ts` (`"find:portraits"` in `package.json`) supporting `--month`, `--slug`, `--limit`, `--include-existing`, `--download`, `--promote`, `--pos`, and `--dry-run`, discovering candidates across English Wikipedia, Wikidata (`P18`/`P373`), and Wikimedia Commons (`imageinfo` + `extmetadata`), validating downloaded magic bytes, generating gitignored `imports/portrait-candidates/candidates.json` + `review.html`, and promoting approved picks into `imports/portraits/` + `credits.json`. Update `imports/portraits/README.md`.
+**Acceptance criteria:**
+- [x] `scripts/upsert-saint.ts` preserves `--replace-prayers`, supports `--no-calendar` and `--update-credits`, and merges `credits.json` metadata cleanly.
+- [x] `scripts/find-portraits.ts` searches politely with a descriptive `User-Agent`, aborts cleanly on HTTP 403/429 without bypassing protections, validates downloaded image magic bytes, and promotes reviewed picks into `imports/portraits/` + `credits.json`.
+- [x] `package.json` exposes `find:portraits` and `imports/portraits/README.md` documents the sourcing workflow.
+**Verification:**
+- [x] `npm run lint && npm run typecheck && npm test`
+**Dependencies:** Task 35
+**Files likely touched:**
+- `scripts/upsert-saint.ts`
+- `scripts/find-portraits.ts`
+- `package.json`
+- `imports/portraits/README.md`
+**Estimated scope:** Medium
+
+### Task 37: Local December Portrait Sync, Public-Domain Sourcing, Visual Verification & Full Gate
+**Description:** Visually inspect the 9 ready local portraits in `imports/portraits/` (recording St. John of the Cross `12-14.webp` focal point and any other needed adjustments in `credits.json`) and sync them into local Supabase (`http://127.0.0.1:54321`) with `--no-calendar`. Run `npm run find:portraits -- --month=12 --download` for the remaining 9 missing December saints, visually inspect every downloaded candidate for authentic saint likeness, quality, framing, and verified open license, promote only approved candidates, and sync them locally (leaving any saint with no acceptable Wikimedia artwork cleanly on the Marian monogram fallback). Verify Storage objects and DB metadata, run the full static/test/build gate, confirm Git hygiene (`tasks/saints-calendar.md` untouched and zero images tracked), and update `handoff.md`.
+**Acceptance criteria:**
+- [x] All 9 ready local portraits and visually approved public-domain December portraits are attached in local Supabase with `<uuid>.jpg` + `<uuid>-thumb.jpg` in `saint-portraits`, luminance-clamped tints, accurate focal points, and `portrait_credit` metadata; remaining saints without acceptable artwork stay cleanly on the Marian monogram fallback.
+- [x] Fallback UI (`SaintPortrait.tsx`, `SaintDetailView.tsx`, `/api/og/saint/[slug]/route.tsx`), `tasks/saints-calendar.md`, and `.agents/skills/add-saint/SKILL.md` remain untouched.
+- [x] `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` all pass; `git status --short` shows zero tracked media or `credits.json`; `handoff.md` is updated for user review & commit.
+**Verification:**
+- [x] Local Supabase Storage & `saints` table verification query
+- [x] `npm run lint && npm run typecheck && npm test && npm run build`
+**Dependencies:** Task 36
+**Files likely touched:**
+- `src/lib/saints/wikimedia-portraits.ts` *(if generic query/relevance refinements are needed)*
+- `tests/unit/wikimedia-portraits.test.ts`
+- `tasks/plan.md`
+- `tasks/todo.md`
+- `handoff.md`
+**Estimated scope:** Medium
+
+### Checkpoint 9: After Tasks 35–37
+- [x] `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` pass cleanly after final edits
+- [x] Local December saints portrait sync & sourcing verified in local Supabase + Storage (zero hotlinked Wikimedia URLs, zero AI art, fallback UI untouched)
+- [x] `tasks/saints-calendar.md` untouched and zero third-party media tracked in Git; `handoff.md` updated and ready for user review & commit
