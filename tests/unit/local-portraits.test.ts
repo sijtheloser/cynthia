@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   findMatchingPortraitFilename,
   formatFeastDatePrefix,
+  lookupPortraitCredit,
+  parsePortraitCreditsManifest,
   parsePortraitFilenameDate,
 } from '@/lib/saints/local-portraits';
 
@@ -53,5 +55,46 @@ describe('local date-keyed portrait filename helpers', () => {
     expect(parsePortraitFilenameDate('13-01.jpg')).toBeNull();
     expect(parsePortraitFilenameDate('01-01.gif')).toBeNull();
     expect(parsePortraitFilenameDate('01-01-Bad_Slug.jpg')).toBeNull();
+  });
+
+  it('validates credits.json manifests and resolves entries by filename or slug', () => {
+    const manifest = parsePortraitCreditsManifest({
+      '12-14.webp': {
+        portraitPosX: 78,
+        portraitPosY: 22,
+      },
+      '12-02-bibiana.jpg': {
+        portraitCredit: 'Gian Lorenzo Bernini, “Saint Bibiana” — public domain, via Wikimedia Commons',
+        portraitAlt: 'Portrait of Saint Bibiana',
+        sourcePageUrl: 'https://commons.wikimedia.org/wiki/File:Santa_Bibiana.jpg',
+        license: 'public domain',
+      },
+      'john-of-matha': {
+        portraitCredit: 'Theodor van Thulden, “Saint John of Matha” — public domain, via Wikimedia Commons',
+      },
+    });
+
+    expect(lookupPortraitCredit(manifest, '12-14.webp', 'john-of-the-cross')).toEqual({
+      portraitPosX: 78,
+      portraitPosY: 22,
+    });
+    expect(lookupPortraitCredit(manifest, '12-02-BIBIANA.JPG', 'bibiana')?.portraitCredit).toContain(
+      'Bernini',
+    );
+    expect(lookupPortraitCredit(manifest, '12-17.jpg', 'john-of-matha')?.portraitCredit).toContain(
+      'Thulden',
+    );
+    expect(lookupPortraitCredit(manifest, '12-20.jpg', 'philogonius')).toBeNull();
+
+    expect(() =>
+      parsePortraitCreditsManifest({
+        'bad.jpg': { portraitPosX: 120 },
+      }),
+    ).toThrow();
+    expect(() =>
+      parsePortraitCreditsManifest({
+        'bad.jpg': { sourcePageUrl: 'http://commons.wikimedia.org/wiki/File:Test.jpg' },
+      }),
+    ).toThrow();
   });
 });

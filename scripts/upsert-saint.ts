@@ -10,7 +10,10 @@ import { getPortraitStoragePaths, getSaintTeaser, toPortraitThumbPath } from '@/
 import {
   findMatchingPortraitFilename,
   formatFeastDatePrefix,
+  lookupPortraitCredit,
+  parsePortraitCreditsManifest,
   parsePortraitFilenameDate,
+  type PortraitCreditsManifest,
 } from '@/lib/saints/local-portraits';
 import { resolveCanonicalSaintSlug } from '@/lib/saints/mycatholic-parser';
 import {
@@ -44,8 +47,11 @@ interface CliOptions {
   draft: boolean;
   forcePortrait: boolean;
   skipExistingDates: boolean;
+  replacePrayers: boolean;
   syncPortraits: boolean;
   syncCalendar: boolean;
+  noCalendar: boolean;
+  updateCredits: boolean;
   portraitsDir: string;
   calendarFile: string;
   dryRun: boolean;
@@ -116,8 +122,11 @@ function parseCliArgs(argv: readonly string[]): CliOptions {
     draft: false,
     forcePortrait: false,
     skipExistingDates: false,
+    replacePrayers: false,
     syncPortraits: false,
     syncCalendar: false,
+    noCalendar: false,
+    updateCredits: false,
     portraitsDir: DEFAULT_PORTRAITS_DIR,
     calendarFile: DEFAULT_CALENDAR_FILE,
     dryRun: false,
@@ -133,10 +142,16 @@ function parseCliArgs(argv: readonly string[]): CliOptions {
       options.forcePortrait = true;
     } else if (arg === '--skip-existing-dates') {
       options.skipExistingDates = true;
+    } else if (arg === '--replace-prayers') {
+      options.replacePrayers = true;
     } else if (arg === '--sync-portraits') {
       options.syncPortraits = true;
     } else if (arg === '--sync-calendar') {
       options.syncCalendar = true;
+    } else if (arg === '--no-calendar') {
+      options.noCalendar = true;
+    } else if (arg === '--update-credits') {
+      options.updateCredits = true;
     } else if (arg === '--dry-run') {
       options.dryRun = true;
     } else if (arg.startsWith('--file=')) {
@@ -169,8 +184,8 @@ function printUsage(): void {
   console.log(`SAINTLY — Local Saint Upsert, Portrait Sync & Calendar Ledger
 
 Usage:
-  npm run upsert:saint -- --file=<path.json> [--draft] [--skip-existing-dates] [--force-portrait] [--dry-run]
-  npm run sync:portraits [-- --force] [--dry-run]
+  npm run upsert:saint -- --file=<path.json> [--draft] [--skip-existing-dates] [--force-portrait] [--replace-prayers] [--no-calendar] [--dry-run]
+  npm run sync:portraits [-- --force] [--update-credits] [--no-calendar] [--dry-run]
   npm run sync:calendar [-- --calendar-file=tasks/saints-calendar.md]
 
 Options:
@@ -178,8 +193,11 @@ Options:
   --draft                  Save saint(s) as draft instead of published (default: published)
   --skip-existing-dates    Skip any saint whose (feast_month, feast_day) already exists in Supabase
   --force-portrait,--force Replace an existing portrait when a matching local file exists
+  --replace-prayers        Delete existing saint_prayers rows whose slug is absent from the input JSON
   --sync-portraits         Attach local MM-DD.<ext> / MM-DD-<slug>.<ext> files to existing saints
+  --update-credits         Update portrait_credit / alt / focal point from credits.json for existing portraits
   --sync-calendar          Regenerate metadata-only tasks/saints-calendar.md from Supabase
+  --no-calendar            Skip regenerating tasks/saints-calendar.md after DB updates
   --portraits-dir=<dir>    Portrait folder path (default: imports/portraits)
   --calendar-file=<path>   Calendar ledger path (default: tasks/saints-calendar.md)
   --dry-run                Validate and preview without writing to Supabase, Storage, or ledger
@@ -196,6 +214,15 @@ function listPortraitFilenames(portraitsDir: string): string[] {
     .filter((entry) => entry.isFile())
     .map((entry) => entry.name)
     .sort((a, b) => a.localeCompare(b));
+}
+
+function loadPortraitCreditsManifest(portraitsDir: string): PortraitCreditsManifest {
+  const creditsPath = path.join(portraitsDir, 'credits.json');
+  if (!fs.existsSync(creditsPath)) {
+    return {};
+  }
+  const raw: unknown = JSON.parse(fs.readFileSync(creditsPath, 'utf8'));
+  return parsePortraitCreditsManifest(raw);
 }
 
 async function normalizeAndUploadLocalPortrait(
@@ -405,6 +432,7 @@ async function runUpsertFromFile(
   const rawJson: unknown = JSON.parse(fs.readFileSync(resolvedFile, 'utf8'));
   const rawSaints = normalizeRawSaintRecords(rawJson);
   const portraitFiles = listPortraitFilenames(portraitsDir);
+  const creditsManifest = loadPortraitCreditsManifest(portraitsDir);
   const admin =
     !options.dryRun || options.skipExistingDates ? createAdminSupabaseClient() : null;
   const populatedDates =
@@ -515,7 +543,7 @@ async function runUpsertFromFile(
     const { data: existingSaint, error: lookupError } = await admin
       .from('saints')
       .select(
-        'id, published_at, portrait_path, portrait_has_thumb, portrait_alt, portrait_credit, tint_primary, tint_secondary',
+        'id, published_at, portrait_path, portrait_has_thumb, portrait_alt, portrait_credit, portrait_pos_x, portrait_pos_y, tint_primary, tint_secondary',
       )
       .eq('slug', validated.slug)
       .maybeSingle();
@@ -524,6 +552,8 @@ async function runUpsertFromFile(
       throw new Error(`Lookup failed for ${validated.slug}: ${lookupError.message}`);
     }
 
+    const creditEntry = lookupPortraitCredit(creditsManifest, matchedPortraitFile, validated.slug);
+
     let portraitPath: string | null =
       existingSaint?.portrait_path && PORTRAIT_PATH_PATTERN.test(existingSaint.portrait_path)
         ? existingSaint.portrait_path
@@ -531,8 +561,10 @@ async function runUpsertFromFile(
     let portraitHasThumb = Boolean(portraitPath && existingSaint?.portrait_has_thumb);
     let tintPrimary = existingSaint?.tint_primary || validated.tintPrimary;
     let tintSecondary = existingSaint?.tint_secondary || validated.tintSecondary;
-    const portraitAlt = existingSaint?.portrait_alt || validated.portraitAlt;
-    const portraitCredit = existingSaint?.portrait_credit ?? validated.portraitCredit;
+    let portraitAlt = existingSaint?.portrait_alt || validated.portraitAlt;
+    let portraitCredit = existingSaint?.portrait_credit ?? validated.portraitCredit;
+    let portraitPosX = existingSaint?.portrait_pos_x ?? validated.portraitPosX;
+    let portraitPosY = existingSaint?.portrait_pos_y ?? validated.portraitPosY;
     let portraitSummary = portraitPath ? `kept existing (${portraitPath})` : 'monogram';
 
     if (matchedPortraitFile && (!portraitPath || options.forcePortrait)) {
@@ -543,6 +575,18 @@ async function runUpsertFromFile(
         portraitHasThumb = true;
         tintPrimary = uploaded.tintPrimary;
         tintSecondary = uploaded.tintSecondary;
+        if (!portraitCredit && creditEntry?.portraitCredit) {
+          portraitCredit = creditEntry.portraitCredit;
+        }
+        if (creditEntry?.portraitAlt && (!existingSaint?.portrait_alt || options.forcePortrait)) {
+          portraitAlt = creditEntry.portraitAlt;
+        }
+        if (creditEntry?.portraitPosX !== undefined) {
+          portraitPosX = creditEntry.portraitPosX;
+        }
+        if (creditEntry?.portraitPosY !== undefined) {
+          portraitPosY = creditEntry.portraitPosY;
+        }
         portraitSummary = `uploaded from ${matchedPortraitFile} -> ${portraitPath}`;
       }
     }
@@ -567,8 +611,8 @@ async function runUpsertFromFile(
       portrait_has_thumb: portraitPath ? portraitHasThumb : false,
       portrait_alt: portraitAlt,
       portrait_credit: portraitCredit,
-      portrait_pos_x: validated.portraitPosX,
-      portrait_pos_y: validated.portraitPosY,
+      portrait_pos_x: portraitPosX,
+      portrait_pos_y: portraitPosY,
       tint_primary: tintPrimary,
       tint_secondary: tintSecondary,
       source_url: validated.sourceUrl,
@@ -607,6 +651,37 @@ async function runUpsertFromFile(
         throw new Error(
           `Upsert prayer "${prayer.slug}" for ${validated.slug} failed: ${prayerError.message}`,
         );
+      }
+    }
+
+    if (options.replacePrayers) {
+      const { data: existingPrayers, error: existingPrayersError } = await admin
+        .from('saint_prayers')
+        .select('id, slug')
+        .eq('saint_id', upsertedSaint.id);
+
+      if (existingPrayersError) {
+        throw new Error(
+          `Failed loading existing prayers for ${validated.slug}: ${existingPrayersError.message}`,
+        );
+      }
+
+      const incomingPrayerSlugs = new Set(validated.prayers.map((prayer) => prayer.slug));
+      const staleIds = (existingPrayers ?? [])
+        .filter((row) => !incomingPrayerSlugs.has(row.slug))
+        .map((row) => row.id);
+
+      if (staleIds.length > 0) {
+        const { error: deleteError } = await admin
+          .from('saint_prayers')
+          .delete()
+          .in('id', staleIds);
+
+        if (deleteError) {
+          throw new Error(
+            `Failed deleting stale prayers for ${validated.slug}: ${deleteError.message}`,
+          );
+        }
       }
     }
 
@@ -650,7 +725,7 @@ async function runUpsertFromFile(
     }
   }
 
-  if (!options.dryRun && admin && savedCount > 0) {
+  if (!options.dryRun && !options.noCalendar && admin && savedCount > 0) {
     await syncCalendarLedger(admin, calendarFilePath);
   }
 }
@@ -661,6 +736,7 @@ async function runSyncPortraits(
   calendarFilePath: string,
 ): Promise<void> {
   const filenames = listPortraitFilenames(portraitsDir);
+  const creditsManifest = loadPortraitCreditsManifest(portraitsDir);
   const parsedFiles = filenames
     .map((filename) => ({
       filename,
@@ -675,7 +751,7 @@ async function runSyncPortraits(
       } => entry.parsed !== null,
     );
 
-  if (parsedFiles.length === 0) {
+  if (parsedFiles.length === 0 && !options.updateCredits) {
     console.log(
       `No date-named portraits found in ${path.relative(process.cwd(), portraitsDir) || portraitsDir} (expected MM-DD.<ext> or MM-DD-<slug>.<ext>).`,
     );
@@ -685,7 +761,9 @@ async function runSyncPortraits(
   const admin = createAdminSupabaseClient();
   const { data: saints, error } = await admin
     .from('saints')
-    .select('id, slug, name, feast_month, feast_day, portrait_path, portrait_alt')
+    .select(
+      'id, slug, name, feast_month, feast_day, portrait_path, portrait_alt, portrait_credit, portrait_pos_x, portrait_pos_y',
+    )
     .order('feast_month', { ascending: true })
     .order('feast_day', { ascending: true })
     .order('slug', { ascending: true });
@@ -704,6 +782,7 @@ async function runSyncPortraits(
   }
 
   let updatedCount = 0;
+  let creditsUpdatedCount = 0;
   let skippedCount = 0;
   const matchedFilenames = new Set<string>();
 
@@ -722,6 +801,56 @@ async function runSyncPortraits(
       );
       if (candidate) {
         matchedFilenames.add(candidate);
+      }
+
+      if (options.updateCredits) {
+        const creditEntry = lookupPortraitCredit(creditsManifest, candidate, saint.slug);
+        if (creditEntry) {
+          const patch: Database['public']['Tables']['saints']['Update'] = {};
+          if (
+            creditEntry.portraitCredit !== undefined &&
+            creditEntry.portraitCredit !== saint.portrait_credit
+          ) {
+            patch.portrait_credit = creditEntry.portraitCredit;
+          }
+          if (creditEntry.portraitAlt && creditEntry.portraitAlt !== saint.portrait_alt) {
+            patch.portrait_alt = creditEntry.portraitAlt;
+          }
+          if (
+            creditEntry.portraitPosX !== undefined &&
+            creditEntry.portraitPosX !== saint.portrait_pos_x
+          ) {
+            patch.portrait_pos_x = creditEntry.portraitPosX;
+          }
+          if (
+            creditEntry.portraitPosY !== undefined &&
+            creditEntry.portraitPosY !== saint.portrait_pos_y
+          ) {
+            patch.portrait_pos_y = creditEntry.portraitPosY;
+          }
+
+          if (Object.keys(patch).length > 0) {
+            if (options.dryRun) {
+              console.log(
+                `[dry-run] Would update portrait metadata for ${saint.name} (${saint.slug}): ${Object.keys(patch).join(', ')}`,
+              );
+              creditsUpdatedCount += 1;
+              continue;
+            }
+            const { error: metaError } = await admin.from('saints').update(patch).eq('id', saint.id);
+            if (metaError) {
+              throw new Error(`Failed updating portrait metadata for ${saint.slug}: ${metaError.message}`);
+            }
+            creditsUpdatedCount += 1;
+            console.log(
+              `[credits] Updated ${saint.name} (${saint.slug}): ${Object.keys(patch).join(', ')}`,
+            );
+            continue;
+          }
+        }
+      }
+
+      if (candidate) {
         skippedCount += 1;
       }
       continue;
@@ -768,9 +897,12 @@ async function runSyncPortraits(
     }
 
     matchedFilenames.add(chosenFile);
+    const creditEntry = lookupPortraitCredit(creditsManifest, chosenFile, saint.slug);
 
     if (options.dryRun) {
-      console.log(`[dry-run] Would attach ${chosenFile} -> ${saint.name} (${saint.slug})`);
+      console.log(
+        `[dry-run] Would attach ${chosenFile} -> ${saint.name} (${saint.slug})${creditEntry?.portraitCredit ? ` [${creditEntry.portraitCredit}]` : ''}`,
+      );
       updatedCount += 1;
       continue;
     }
@@ -784,15 +916,27 @@ async function runSyncPortraits(
       continue;
     }
 
+    const updatePayload: Database['public']['Tables']['saints']['Update'] = {
+      portrait_path: uploaded.portraitPath,
+      portrait_has_thumb: true,
+      portrait_alt: creditEntry?.portraitAlt || saint.portrait_alt || `Portrait of ${saint.name}`,
+      tint_primary: uploaded.tintPrimary,
+      tint_secondary: uploaded.tintSecondary,
+    };
+
+    if (creditEntry?.portraitCredit !== undefined) {
+      updatePayload.portrait_credit = creditEntry.portraitCredit;
+    }
+    if (creditEntry?.portraitPosX !== undefined) {
+      updatePayload.portrait_pos_x = creditEntry.portraitPosX;
+    }
+    if (creditEntry?.portraitPosY !== undefined) {
+      updatePayload.portrait_pos_y = creditEntry.portraitPosY;
+    }
+
     const { error: updateError } = await admin
       .from('saints')
-      .update({
-        portrait_path: uploaded.portraitPath,
-        portrait_has_thumb: true,
-        portrait_alt: saint.portrait_alt || `Portrait of ${saint.name}`,
-        tint_primary: uploaded.tintPrimary,
-        tint_secondary: uploaded.tintSecondary,
-      })
+      .update(updatePayload)
       .eq('id', saint.id);
 
     if (updateError) {
@@ -808,13 +952,13 @@ async function runSyncPortraits(
     .filter((filename) => !matchedFilenames.has(filename));
 
   console.log(
-    `Portrait sync complete — updated: ${updatedCount}, skipped (already had portrait): ${skippedCount}, unmatched files: ${unmatchedFiles.length}.`,
+    `Portrait sync complete — updated: ${updatedCount}, credits updated: ${creditsUpdatedCount}, skipped (already had portrait): ${skippedCount}, unmatched files: ${unmatchedFiles.length}.`,
   );
   if (unmatchedFiles.length > 0) {
     console.log(`Unmatched portrait files: ${unmatchedFiles.join(', ')}`);
   }
 
-  if (!options.dryRun && updatedCount > 0) {
+  if (!options.dryRun && !options.noCalendar && updatedCount > 0) {
     await syncCalendarLedger(admin, calendarFilePath);
   }
 }

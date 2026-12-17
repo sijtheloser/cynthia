@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { isValidMonthDay } from '@/lib/saints/rotation';
 import { SLUG_PATTERN } from '@/lib/saints/schemas';
 
@@ -16,6 +17,76 @@ export interface ParsedPortraitFilename {
   feastMonth: number;
   feastDay: number;
   slug: string | null;
+}
+
+export const PortraitCreditEntrySchema = z.object({
+  portraitCredit: z.string().trim().max(240).nullable().optional(),
+  portraitAlt: z.string().trim().max(240).optional(),
+  portraitPosX: z.number().int().min(0).max(100).optional(),
+  portraitPosY: z.number().int().min(0).max(100).optional(),
+  sourcePageUrl: z
+    .string()
+    .trim()
+    .url()
+    .refine((value) => value.startsWith('https://'), {
+      message: 'sourcePageUrl must use https://',
+    })
+    .optional(),
+  license: z.string().trim().max(80).optional(),
+});
+
+export type PortraitCreditEntry = z.infer<typeof PortraitCreditEntrySchema>;
+
+export const PortraitCreditsManifestSchema = z.record(
+  z.string().trim().min(1),
+  PortraitCreditEntrySchema,
+);
+
+export type PortraitCreditsManifest = z.infer<typeof PortraitCreditsManifestSchema>;
+
+/**
+ * Validates and parses an optional `imports/portraits/credits.json` sidecar manifest.
+ */
+export function parsePortraitCreditsManifest(rawJson: unknown): PortraitCreditsManifest {
+  return PortraitCreditsManifestSchema.parse(rawJson);
+}
+
+/**
+ * Looks up sidecar credit/focal-point metadata for a local portrait file or saint slug.
+ * Precedence: exact filename -> case-insensitive filename -> exact/lowercase saint slug.
+ */
+export function lookupPortraitCredit(
+  manifest: PortraitCreditsManifest,
+  filename: string | null | undefined,
+  slug: string,
+): PortraitCreditEntry | null {
+  const cleanFilename = filename?.trim() || '';
+  if (cleanFilename) {
+    if (manifest[cleanFilename]) {
+      return manifest[cleanFilename];
+    }
+    const lowerFilename = cleanFilename.toLowerCase();
+    for (const [key, entry] of Object.entries(manifest)) {
+      if (key.toLowerCase() === lowerFilename) {
+        return entry;
+      }
+    }
+  }
+
+  const cleanSlug = slug.trim();
+  if (cleanSlug) {
+    if (manifest[cleanSlug]) {
+      return manifest[cleanSlug];
+    }
+    const lowerSlug = cleanSlug.toLowerCase();
+    for (const [key, entry] of Object.entries(manifest)) {
+      if (key.toLowerCase() === lowerSlug) {
+        return entry;
+      }
+    }
+  }
+
+  return null;
 }
 
 const EXTENSION_SET = new Set<string>(SUPPORTED_PORTRAIT_EXTENSIONS);

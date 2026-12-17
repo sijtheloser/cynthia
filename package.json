@@ -16,6 +16,7 @@
     "import:saints": "tsx scripts/import-mycatholic-saints.ts",
     "upsert:saint": "tsx scripts/upsert-saint.ts",
     "sync:portraits": "tsx scripts/upsert-saint.ts --sync-portraits",
+    "find:portraits": "tsx scripts/find-portraits.ts",
     "sync:calendar": "tsx scripts/upsert-saint.ts --sync-calendar",
     "fetch:saint-source": "tsx scripts/fetch-saint-source.ts",
     "backfill:thumbnails": "tsx scripts/backfill-thumbnails.ts"
