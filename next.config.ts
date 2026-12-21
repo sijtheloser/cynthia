@@ -75,15 +75,24 @@ const withSerwist = withSerwistInit({
 
 const nextConfig: NextConfig = {
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
+  outputFileTracingIncludes: {
+    '/api/og/saint/[slug]': ['./src/assets/fonts/**/*'],
+  },
   experimental: {
     staleTimes: {
       dynamic: 30,
+    },
+    serverActions: {
+      bodySizeLimit: '4mb',
     },
   },
   images: {
     remotePatterns: getSupabasePortraitPattern(),
   },
   async headers() {
+    const isNonProdVercel =
+      Boolean(process.env.VERCEL_ENV) && process.env.VERCEL_ENV !== 'production';
+
     return [
       {
         source: '/(.*)',
@@ -93,6 +102,7 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          ...(isNonProdVercel ? [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] : []),
         ],
       },
       {

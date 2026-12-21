@@ -2,7 +2,20 @@ import type { Metadata, Viewport } from 'next';
 import './fonts.css';
 import './globals.css';
 
+function getMetadataBase(): URL {
+  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (raw) {
+    try {
+      return new URL(raw);
+    } catch {
+      // Fall back to localhost when NEXT_PUBLIC_APP_URL is malformed
+    }
+  }
+  return new URL('http://localhost:3000');
+}
+
 export const metadata: Metadata = {
+  metadataBase: getMetadataBase(),
   title: {
     default: 'SAINTLY',
     template: '%s · SAINTLY',

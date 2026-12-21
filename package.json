@@ -19,7 +19,9 @@
     "find:portraits": "tsx scripts/find-portraits.ts",
     "sync:calendar": "tsx scripts/upsert-saint.ts --sync-calendar",
     "fetch:saint-source": "tsx scripts/fetch-saint-source.ts",
-    "backfill:thumbnails": "tsx scripts/backfill-thumbnails.ts"
+    "backfill:thumbnails": "tsx scripts/backfill-thumbnails.ts",
+    "sync:catalog": "tsx scripts/sync-local-to-remote.ts",
+    "export:staging": "node scripts/export-to-staging.mjs"
   },
   "dependencies": {
     "@fontsource/eb-garamond": "^5.2.0",
