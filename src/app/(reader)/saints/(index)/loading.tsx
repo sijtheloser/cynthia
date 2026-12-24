@@ -3,7 +3,7 @@ export default function SaintsLoading() {
     <main
       role="status"
       aria-label="Loading saints library"
-      className="space-y-5 px-5 pt-5 pb-[calc(var(--tabbar-h)+32px+var(--safe-bottom))]"
+      className="space-y-4 px-5 pt-5 pb-[calc(var(--tabbar-h)+80px+var(--safe-bottom))]"
     >
       <span className="sr-only">Loading saints library…</span>
 
@@ -19,7 +19,7 @@ export default function SaintsLoading() {
             style={{ background: 'var(--surface-2)' }}
           />
           <div
-            className="h-3 w-56 animate-pulse rounded"
+            className="h-3 w-36 animate-pulse rounded"
             style={{ background: 'var(--surface-2)' }}
           />
         </div>
@@ -29,46 +29,54 @@ export default function SaintsLoading() {
         />
       </div>
 
-      {/* Search bar */}
+      {/* Sticky search + browse bar */}
+      <div
+        aria-hidden="true"
+        className="-mx-5 space-y-2.5 border-b px-5 pt-2 pb-3"
+        style={{ background: 'var(--bg)', borderColor: 'var(--line)' }}
+      >
+        <div
+          className="h-11 w-full animate-pulse rounded-2xl border"
+          style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+        />
+        <div className="flex items-center gap-2">
+          <div
+            className="h-[52px] flex-1 animate-pulse rounded-2xl"
+            style={{ background: 'var(--surface-2)' }}
+          />
+          <div
+            className="h-11 w-28 shrink-0 animate-pulse rounded-2xl border"
+            style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+          />
+        </div>
+      </div>
+
+      {/* Month accordion header */}
       <div
         aria-hidden="true"
         className="h-12 w-full animate-pulse rounded-2xl border"
         style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
       />
 
-      {/* Filter chips */}
-      <div aria-hidden="true" className="flex gap-2 overflow-hidden">
-        {Array.from({ length: 6 }, (_, index) => (
-          <div
-            key={index}
-            className="h-11 w-16 shrink-0 animate-pulse rounded-full border"
-            style={{ background: 'var(--surface-2)', borderColor: 'var(--line)' }}
-          />
-        ))}
-      </div>
-
-      {/* List cards */}
-      <div aria-hidden="true" className="space-y-3">
+      {/* Compact list cards */}
+      <div aria-hidden="true" className="space-y-2.5">
         {Array.from({ length: 5 }, (_, index) => (
-          <div
-            key={index}
-            className="card-surface flex items-start gap-3.5 p-4"
-          >
+          <div key={index} className="card-surface flex min-h-[72px] items-center gap-3 p-3">
             <div
-              className="h-16 w-16 shrink-0 animate-pulse rounded-2xl"
+              className="h-14 w-14 shrink-0 animate-pulse rounded-2xl"
               style={{ background: 'var(--surface-2)' }}
             />
             <div className="min-w-0 flex-1 space-y-2">
               <div
-                className="h-5 w-3/5 animate-pulse rounded"
-                style={{ background: 'var(--surface-2)' }}
-              />
-              <div
-                className="h-3 w-2/5 animate-pulse rounded"
+                className="h-4 w-3/5 animate-pulse rounded"
                 style={{ background: 'var(--surface-2)' }}
               />
               <div
                 className="h-3 w-4/5 animate-pulse rounded"
+                style={{ background: 'var(--surface-2)' }}
+              />
+              <div
+                className="h-3 w-2/5 animate-pulse rounded"
                 style={{ background: 'var(--surface-2)' }}
               />
             </div>

@@ -4,6 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SaintDetailView } from '@/components/reader/SaintDetailView';
 import { SaintsLibraryClient } from '@/components/reader/SaintsLibraryClient';
+import {
+  deriveInitialLetters,
+  getSaintInitialLetter,
+  getSaintSortKey,
+  groupSaintsByMonth,
+  sortSaintsForBrowseMode,
+} from '@/lib/saints/catalog-helpers';
 import { loadPublicStandaloneNovenaOgPreview } from '@/lib/saints/novena-queries';
 import { loadPublicPrayerOgPreview } from '@/lib/saints/prayer-queries';
 import {
@@ -244,14 +251,91 @@ describe('Saints catalog helpers & OG metadata', () => {
     expect(String(hiddenMeta.title)).not.toContain('secret-draft');
     expect(String(hiddenMeta.description)).not.toContain('secret-draft');
   });
+
+  it('strips honorifics for A-Z sorting, preserves Our Lady under O, groups populated months circularly, and sorts Upcoming', () => {
+    expect(getSaintSortKey('Saint Thérèse of Lisieux')).toBe('therese of lisieux');
+    expect(getSaintSortKey('Saints Timothy and Titus')).toBe('timothy and titus');
+    expect(getSaintSortKey('The Conversion of Saint Paul')).toBe('conversion of saint paul');
+    expect(getSaintSortKey('Blessed Pier Giorgio Frassati')).toBe('pier giorgio frassati');
+    expect(getSaintSortKey('Our Lady of Guadalupe')).toBe('our lady of guadalupe');
+
+    expect(getSaintInitialLetter('Saint Anthony of Padua')).toBe('A');
+    expect(getSaintInitialLetter('Saints Timothy and Titus')).toBe('T');
+    expect(getSaintInitialLetter('Our Lady of Guadalupe')).toBe('O');
+
+    const extra: SaintLibraryItem[] = [
+      ...CATALOG_FIXTURE,
+      {
+        id: '55555555-5555-4555-8555-555555555555',
+        slug: 'our-lady-of-guadalupe',
+        name: 'Our Lady of Guadalupe',
+        subtitle: 'Patroness of the Americas',
+        feast_month: 12,
+        feast_day: 12,
+        rank: 'Feast',
+        patron_of: ['Americas'],
+        teaser: 'Apparition at Tepeyac.',
+        portrait_path: null,
+        portrait_alt: 'Our Lady of Guadalupe',
+        portrait_pos_x: 50,
+        portrait_pos_y: 20,
+        tint_primary: '#0a2a59',
+        tint_secondary: '#1c4478',
+      },
+      {
+        id: '66666666-6666-4666-8666-666666666666',
+        slug: 'timothy-and-titus',
+        name: 'Saints Timothy and Titus',
+        subtitle: 'Companions of Saint Paul',
+        feast_month: 1,
+        feast_day: 26,
+        rank: 'Memorial',
+        patron_of: ['Bishops'],
+        teaser: 'Faithful pastors.',
+        portrait_path: null,
+        portrait_alt: 'Saints Timothy and Titus',
+        portrait_pos_x: 50,
+        portrait_pos_y: 20,
+        tint_primary: '#0a2a59',
+        tint_secondary: '#1c4478',
+      },
+    ];
+
+    // Circularly ordered from December: Dec -> Jan -> Mar -> Jun -> Oct (empty months omitted)
+    const groups = groupSaintsByMonth(extra, 12);
+    expect(groups.map((g) => g.month)).toEqual([12, 1, 3, 6, 10]);
+    expect(groups[2].saints.map((s) => s.slug)).toEqual(['patrick', 'joseph']);
+
+    const upcoming = sortSaintsForBrowseMode(extra, 'upcoming', { year: 2026, month: 3, day: 19 });
+    expect(upcoming.map((s) => s.slug)).toEqual([
+      'joseph',
+      'anthony',
+      'therese',
+      'our-lady-of-guadalupe',
+      'timothy-and-titus',
+      'patrick',
+    ]);
+
+    const az = sortSaintsForBrowseMode(extra, 'az', { year: 2026, month: 3, day: 19 });
+    expect(az.map((s) => s.slug)).toEqual([
+      'anthony',
+      'joseph',
+      'our-lady-of-guadalupe',
+      'patrick',
+      'therese',
+      'timothy-and-titus',
+    ]);
+    expect(deriveInitialLetters(extra)).toEqual(['A', 'J', 'O', 'P', 'T']);
+  });
 });
 
 describe('SaintsLibraryClient', () => {
   afterEach(() => {
     cleanup();
+    window.history.replaceState(null, '', '/');
   });
 
-  it('filters by search, month pill, and patronage chip and resets cleanly via Clear filters', () => {
+  it('defaults to collapsible By Month view, expands only active/first populated month, and searches across collapsed months', () => {
     render(
       <SaintsLibraryClient
         saints={CATALOG_FIXTURE}
@@ -260,43 +344,110 @@ describe('SaintsLibraryClient', () => {
       />,
     );
 
+    // Populated months only: Mar (expanded, current), Jun (collapsed), Oct (collapsed)
+    const marBtn = screen.getByRole('button', { name: /March.*This month.*2 saints/i });
+    const junBtn = screen.getByRole('button', { name: /June.*1 saint/i });
+    const octBtn = screen.getByRole('button', { name: /October.*1 saint/i });
+    expect(marBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(junBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(octBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: /January/i })).not.toBeInTheDocument();
+
     expect(screen.getByText('Today')).toBeInTheDocument();
     expect(screen.getByLabelText('In your favourites')).toBeInTheDocument();
+    expect(screen.getByText('Saint Joseph')).toBeInTheDocument();
+    expect(screen.getByText('Saint Patrick')).toBeInTheDocument();
+    expect(screen.queryByText('Saint Anthony of Padua')).not.toBeInTheDocument();
+    expect(screen.queryByText('Saint Thérèse of Lisieux')).not.toBeInTheDocument();
 
+    // Expanding June reveals Saint Anthony
+    fireEvent.click(junBtn);
+    expect(junBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Saint Anthony of Padua')).toBeInTheDocument();
+
+    // Searching finds Saint Thérèse even though October is collapsed
     const searchInput = screen.getByLabelText('Search saints by name, feast day, or patronage');
     fireEvent.change(searchInput, { target: { value: 'therese' } });
 
     expect(screen.getByText('Saint Thérèse of Lisieux')).toBeInTheDocument();
     expect(screen.queryByText('Saint Joseph')).not.toBeInTheDocument();
+    expect(screen.getByText('1 matching saint')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
-    expect(screen.getByText('Saint Joseph')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Mar' }));
-    expect(screen.getByText('Saint Joseph')).toBeInTheDocument();
-    expect(screen.getByText('Saint Patrick')).toBeInTheDocument();
-    expect(screen.queryByText('Saint Anthony of Padua')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Missions' }));
-    expect(screen.getByText('Nothing matched those filters')).toBeInTheDocument();
-
-    const clearFiltersButton = screen.getByRole('button', { name: 'Clear filters' });
-    fireEvent.click(clearFiltersButton);
+    // Search by feast date & patronage across collapsed months
+    fireEvent.change(searchInput, { target: { value: 'lost' } });
     expect(screen.getByText('Saint Anthony of Padua')).toBeInTheDocument();
+    expect(screen.queryByText('Saint Thérèse of Lisieux')).not.toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: '19 March' } });
+    expect(screen.getByText('Saint Joseph')).toBeInTheDocument();
+
+    // Clearing search returns to By Month view cleanly
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByRole('button', { name: /March.*This month.*2 saints/i })).toBeInTheDocument();
+
+    // Patronage drawer filters cross-month and clears via Clear filters / Clear all
+    fireEvent.click(screen.getByRole('button', { name: 'Patronage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Missions' }));
+    expect(screen.getByText('Saint Thérèse of Lisieux')).toBeInTheDocument();
+    expect(screen.queryByText('Saint Joseph')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove patronage filter Missions' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(screen.getByText('Saint Joseph')).toBeInTheDocument();
   });
 
-  it('paginates 40+ saints at 36 per page with Show more saints and resets pagination when filters change', () => {
-    const largeCatalog: SaintLibraryItem[] = Array.from({ length: 42 }, (_, index) => {
+  it('caps expanded By Month sections at 12 saints with Show all N in [Month]', () => {
+    const januarySaints: SaintLibraryItem[] = Array.from({ length: 16 }, (_, index) => {
+      const day = index + 1;
+      const num = String(day).padStart(2, '0');
+      return {
+        id: `30000000-0000-4000-8000-${String(day).padStart(12, '0')}`,
+        slug: `jan-saint-${num}`,
+        name: `Saint January ${num}`,
+        subtitle: `Witness ${num}`,
+        feast_month: 1,
+        feast_day: day,
+        rank: 'Memorial',
+        patron_of: ['Faith'],
+        teaser: `Teaser ${num}.`,
+        portrait_path: null,
+        portrait_alt: 'Portrait',
+        portrait_pos_x: 50,
+        portrait_pos_y: 20,
+        tint_primary: '#0a2a59',
+        tint_secondary: '#1c4478',
+      };
+    });
+
+    render(
+      <SaintsLibraryClient
+        saints={januarySaints}
+        favouriteSaintIds={[]}
+        activeDate={{ year: 2026, month: 1, day: 1 }}
+      />,
+    );
+
+    const catalogSection = screen.getByRole('region', { name: 'Saints catalog' });
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(12);
+    expect(screen.queryByText('Saint January 13')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 16 in January' }));
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(16);
+    expect(screen.getByText('Saint January 16')).toBeInTheDocument();
+  });
+
+  it('paginates Upcoming and A-Z flat lists at 15 per page, strips honorifics for A-Z letters, and resets pagination on filter change', () => {
+    const largeCatalog: SaintLibraryItem[] = Array.from({ length: 20 }, (_, index) => {
       const num = String(index + 1).padStart(2, '0');
       return {
         id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
         slug: `catalog-saint-${num}`,
-        name: `Saint Catalog ${num}`,
+        name: index === 0 ? 'Saint Alpha' : index === 1 ? 'Saints Zeta' : `Saint Beta ${num}`,
         subtitle: `Witness ${num}`,
-        feast_month: index < 40 ? 3 : 7,
+        feast_month: index < 18 ? 3 : 7,
         feast_day: (index % 28) + 1,
         rank: 'Memorial',
-        patron_of: index < 38 ? ['Universal Faith'] : ['Other Cause'],
+        patron_of: index < 17 ? ['Universal Faith'] : ['Other Cause'],
         teaser: `Teaser for saint ${num}.`,
         portrait_path: null,
         portrait_alt: `Portrait of Saint Catalog ${num}`,
@@ -311,49 +462,46 @@ describe('SaintsLibraryClient', () => {
       <SaintsLibraryClient
         saints={largeCatalog}
         favouriteSaintIds={[]}
-        activeDate={{ year: 2026, month: 3, day: 19 }}
+        activeDate={{ year: 2026, month: 3, day: 1 }}
       />,
     );
 
+    // Switch to Upcoming mode (paginated at 15)
+    fireEvent.click(screen.getByRole('button', { name: 'Upcoming' }));
     const catalogSection = screen.getByRole('region', { name: 'Saints catalog' });
-    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(36);
-    expect(screen.getByText('Showing 36 of 42 saints')).toBeInTheDocument();
-    expect(screen.queryByText('Saint Catalog 42')).not.toBeInTheDocument();
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(15);
+    expect(screen.getByText('Showing 15 of 20 saints')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Show more saints' }));
-    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(42);
-    expect(screen.getByText('Saint Catalog 42')).toBeInTheDocument();
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(20);
     expect(screen.queryByRole('button', { name: 'Show more saints' })).not.toBeInTheDocument();
 
-    // Changing month filter resets visible count back to 36
-    fireEvent.click(screen.getByRole('button', { name: 'Mar' }));
-    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(36);
-    expect(screen.getByText('Showing 36 of 40 saints')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Show more saints' }));
-    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(40);
-
-    // Changing patronage filter resets visible count back to 36
+    // Opening Patronage tray and choosing Universal Faith resets visible count back to 15
+    fireEvent.click(screen.getByRole('button', { name: 'Patronage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Universal Faith' }));
-    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(36);
-    expect(screen.getByText('Showing 36 of 38 saints')).toBeInTheDocument();
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(15);
+    expect(screen.getByText('Showing 15 of 17 matching saints')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show more saints' }));
-    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(38);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
 
-    // Changing search query resets visible count back to 36
-    const searchInput = screen.getByLabelText('Search saints by name, feast day, or patronage');
-    fireEvent.change(searchInput, { target: { value: 'Saint Catalog' } });
-    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(36);
-    expect(screen.getByText('Showing 36 of 38 saints')).toBeInTheDocument();
+    // Switch to A-Z mode and verify honorific-stripped letter strip
+    fireEvent.click(screen.getByRole('button', { name: 'A–Z' }));
+    const letterGroup = screen.getByRole('group', { name: 'Filter by letter' });
+    expect(within(letterGroup).getByRole('button', { name: 'A' })).toBeInTheDocument();
+    expect(within(letterGroup).getByRole('button', { name: 'B' })).toBeInTheDocument();
+    expect(within(letterGroup).getByRole('button', { name: 'Z' })).toBeInTheDocument();
+    expect(within(letterGroup).queryByRole('button', { name: 'S' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(letterGroup).getByRole('button', { name: 'Z' }));
+    expect(within(catalogSection).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByText('Saints Zeta')).toBeInTheDocument();
   });
 
-  it('caps patronage chips to top 15 with Show all / Show fewer toggle while keeping an active non-top-15 chip visible', () => {
+  it('caps patronage chips to top 15 inside the collapsible tray while keeping an active non-top-15 chip visible', () => {
     const topTags = Array.from({ length: 15 }, (_, idx) => `TopTag ${String(idx + 1).padStart(2, '0')}`);
     const rareTags = ['RareTag 16', 'RareTag 17', 'RareTag 18'];
 
     const saintsWithManyPatronages: SaintLibraryItem[] = [
-      // Give each top tag a count of 2 so all 15 outrank rareTags (count 1)
       ...topTags.flatMap((tag, idx) =>
         [0, 1].map((dup) => ({
           id: `10000000-0000-4000-8000-${String(idx * 2 + dup + 1).padStart(12, '0')}`,
@@ -400,14 +548,20 @@ describe('SaintsLibraryClient', () => {
       />,
     );
 
+    // Tray starts collapsed
+    const patronageToggle = screen.getByRole('button', { name: 'Patronage' });
+    expect(patronageToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('group', { name: 'Filter by patronage' })).not.toBeInTheDocument();
+
+    fireEvent.click(patronageToggle);
+    expect(patronageToggle).toHaveAttribute('aria-expanded', 'true');
+
     const patronageGroup = screen.getByRole('group', { name: 'Filter by patronage' });
     // All patronages + 15 top tags + Show all patronages = 17 buttons
     expect(within(patronageGroup).getAllByRole('button')).toHaveLength(17);
     expect(within(patronageGroup).getByRole('button', { name: 'TopTag 01' })).toBeInTheDocument();
     expect(within(patronageGroup).getByRole('button', { name: 'TopTag 15' })).toBeInTheDocument();
     expect(within(patronageGroup).queryByRole('button', { name: 'RareTag 16' })).not.toBeInTheDocument();
-    expect(within(patronageGroup).queryByRole('button', { name: 'RareTag 17' })).not.toBeInTheDocument();
-    expect(within(patronageGroup).queryByRole('button', { name: 'RareTag 18' })).not.toBeInTheDocument();
 
     const expandBtn = within(patronageGroup).getByRole('button', { name: 'Show all patronages' });
     expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
@@ -415,23 +569,34 @@ describe('SaintsLibraryClient', () => {
 
     const collapseBtn = within(patronageGroup).getByRole('button', { name: 'Show fewer patronages' });
     expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
-    // All patronages + 18 tags + Show fewer patronages = 20 buttons
     expect(within(patronageGroup).getAllByRole('button')).toHaveLength(20);
-    expect(within(patronageGroup).getByRole('button', { name: 'RareTag 16' })).toBeInTheDocument();
-    expect(within(patronageGroup).getByRole('button', { name: 'RareTag 17' })).toBeInTheDocument();
-    expect(within(patronageGroup).getByRole('button', { name: 'RareTag 18' })).toBeInTheDocument();
 
     // Activate RareTag 17, then collapse back: RareTag 17 must remain visible & pressed
     fireEvent.click(within(patronageGroup).getByRole('button', { name: 'RareTag 17' }));
     fireEvent.click(collapseBtn);
 
     expect(within(patronageGroup).queryByRole('button', { name: 'RareTag 16' })).not.toBeInTheDocument();
-    expect(within(patronageGroup).queryByRole('button', { name: 'RareTag 18' })).not.toBeInTheDocument();
     const activeRareChip = within(patronageGroup).getByRole('button', { name: 'RareTag 17' });
     expect(activeRareChip).toBeInTheDocument();
     expect(activeRareChip).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Saint Rare 2')).toBeInTheDocument();
     expect(screen.queryByText('Saint Rare 1')).not.toBeInTheDocument();
+  });
+
+  it('hydrates initialFilters cleanly for Back-navigation URL state', () => {
+    render(
+      <SaintsLibraryClient
+        saints={CATALOG_FIXTURE}
+        favouriteSaintIds={[]}
+        activeDate={{ year: 2026, month: 3, day: 19 }}
+        initialFilters={{ view: 'az', letter: 'T' }}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'A–Z' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Saint Thérèse of Lisieux')).toBeInTheDocument();
+    expect(screen.queryByText('Saint Joseph')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove letter filter T' })).toBeInTheDocument();
   });
 });
 

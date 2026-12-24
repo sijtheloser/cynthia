@@ -1,42 +1,151 @@
 'use client';
 
 import Link from 'next/link';
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { AccountAvatarLink } from '@/components/reader/AccountAvatarLink';
 import { SaintPortrait } from '@/components/reader/SaintPortrait';
 import {
   buildSaintSearchIndex,
+  deriveInitialLetters,
   filterIndexedSaints,
   formatCountdownLabel,
+  FULL_MONTH_NAMES,
+  getSaintInitialLetter,
+  groupSaintsByMonth,
+  sortSaintsForBrowseMode,
+  type SaintsBrowseMode,
 } from '@/lib/saints/catalog-helpers';
 import { formatFeastLabel, getSaintTeaser } from '@/lib/saints/format';
 import type { ReaderProfileIdentity, SaintLibraryItem } from '@/lib/saints/queries';
 import { daysUntilFeast, type CalendarDateParts } from '@/lib/saints/rotation';
 
-const SAINTS_PAGE_SIZE = 36;
+const SAINTS_PAGE_SIZE = 15;
+const MONTH_SECTION_INITIAL_LIMIT = 12;
 const TOP_PATRONAGES_LIMIT = 15;
+const BACK_TO_TOP_SCROLL_Y = 560;
 
-const MONTH_OPTIONS = [
-  { value: null, label: 'All' },
-  { value: 1, label: 'Jan' },
-  { value: 2, label: 'Feb' },
-  { value: 3, label: 'Mar' },
-  { value: 4, label: 'Apr' },
-  { value: 5, label: 'May' },
-  { value: 6, label: 'Jun' },
-  { value: 7, label: 'Jul' },
-  { value: 8, label: 'Aug' },
-  { value: 9, label: 'Sep' },
-  { value: 10, label: 'Oct' },
-  { value: 11, label: 'Nov' },
-  { value: 12, label: 'Dec' },
-] as const;
+const BROWSE_MODE_OPTIONS: readonly { id: SaintsBrowseMode; label: string }[] = [
+  { id: 'month', label: 'By Month' },
+  { id: 'upcoming', label: 'Upcoming' },
+  { id: 'az', label: 'A–Z' },
+];
+
+export interface SaintsLibraryInitialFilters {
+  view?: SaintsBrowseMode;
+  month?: number | null;
+  patronage?: string | null;
+  letter?: string | null;
+  query?: string;
+}
 
 export interface SaintsLibraryClientProps {
   saints: SaintLibraryItem[];
   favouriteSaintIds: string[];
   activeDate: CalendarDateParts;
   profileIdentity?: ReaderProfileIdentity;
+  initialFilters?: SaintsLibraryInitialFilters;
+}
+
+interface SaintListCardProps {
+  saint: SaintLibraryItem;
+  isSaved: boolean;
+  activeDate: CalendarDateParts;
+}
+
+function SaintListCard({ saint, isSaved, activeDate }: SaintListCardProps) {
+  const daysUntil = daysUntilFeast(
+    { month: saint.feast_month, day: saint.feast_day },
+    activeDate,
+  );
+  const feastLabel = formatFeastLabel(saint.feast_month, saint.feast_day);
+  const teaserText = saint.subtitle?.trim() || getSaintTeaser(saint.teaser, '', 110);
+
+  return (
+    <li>
+      <Link
+        href={`/saints/${saint.slug}`}
+        prefetch={false}
+        className="card-surface flex min-h-[72px] items-center gap-3 p-3 transition active:scale-[0.99]"
+      >
+        <SaintPortrait
+          name={saint.name}
+          portraitPath={saint.portrait_path}
+          portraitAlt=""
+          portraitPosX={saint.portrait_pos_x}
+          portraitPosY={saint.portrait_pos_y}
+          tintPrimary={saint.tint_primary}
+          tintSecondary={saint.tint_secondary}
+          size="thumb"
+          portraitHasThumb={saint.portrait_has_thumb === true}
+          className="h-14 w-14 shrink-0 rounded-2xl"
+          monogramClassName="text-xl"
+        />
+
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <h2
+                className="font-serif-display truncate text-[17px] font-semibold leading-snug"
+                style={{ color: 'var(--ink)' }}
+              >
+                {saint.name}
+              </h2>
+              {isSaved ? (
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4 shrink-0"
+                  fill="currentColor"
+                  role="img"
+                  aria-label="In your favourites"
+                  style={{ color: 'var(--gold-ui)' }}
+                >
+                  <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" />
+                </svg>
+              ) : null}
+            </div>
+
+            {daysUntil === 0 ? (
+              <span
+                className="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold tracking-wide"
+                style={{
+                  background: 'var(--gold-soft)',
+                  color: 'var(--gold-ink)',
+                }}
+              >
+                Today
+              </span>
+            ) : null}
+          </div>
+
+          {teaserText ? (
+            <p className="line-clamp-1 text-xs leading-snug" style={{ color: 'var(--ink-soft)' }}>
+              {teaserText}
+            </p>
+          ) : null}
+
+          <p className="truncate text-xs" style={{ color: 'var(--muted)' }}>
+            {daysUntil === 0
+              ? `${feastLabel} · Feast day today`
+              : `${feastLabel} · ${formatCountdownLabel(daysUntil)}`}
+          </p>
+        </div>
+
+        <svg
+          viewBox="0 0 24 24"
+          className="h-5 w-5 shrink-0"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.9}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          style={{ color: 'var(--muted)' }}
+          aria-hidden="true"
+        >
+          <path d="M9 5l7 7-7 7" />
+        </svg>
+      </Link>
+    </li>
+  );
 }
 
 export function SaintsLibraryClient({
@@ -44,12 +153,40 @@ export function SaintsLibraryClient({
   favouriteSaintIds,
   activeDate,
   profileIdentity,
+  initialFilters,
 }: SaintsLibraryClientProps) {
-  const [query, setQuery] = useState('');
-  const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
-  const [selectedPatronage, setSelectedPatronage] = useState<string | null>(null);
+  const [browseMode, setBrowseMode] = useState<SaintsBrowseMode>(
+    initialFilters?.view === 'upcoming' || initialFilters?.view === 'az'
+      ? initialFilters.view
+      : 'month',
+  );
+  const [query, setQuery] = useState(initialFilters?.query ?? '');
+  const [selectedMonth, setSelectedMonth] = useState<number | null>(
+    initialFilters?.month && initialFilters.month >= 1 && initialFilters.month <= 12
+      ? initialFilters.month
+      : null,
+  );
+  const [selectedPatronage, setSelectedPatronage] = useState<string | null>(
+    initialFilters?.patronage?.trim() || null,
+  );
+  const [selectedLetter, setSelectedLetter] = useState<string | null>(
+    initialFilters?.letter?.trim().toUpperCase() || null,
+  );
+  const [patronageDrawerOpen, setPatronageDrawerOpen] = useState(false);
   const [showAllPatronages, setShowAllPatronages] = useState(false);
   const [visibleCount, setVisibleCount] = useState(SAINTS_PAGE_SIZE);
+  const [showAllInMonth, setShowAllInMonth] = useState<Record<number, boolean>>({});
+  const [showBackToTop, setShowBackToTop] = useState(false);
+
+  const monthGroups = useMemo(
+    () => groupSaintsByMonth(saints, activeDate.month),
+    [saints, activeDate.month],
+  );
+  const defaultExpandedMonth = monthGroups[0]?.month ?? null;
+
+  const [expandedMonths, setExpandedMonths] = useState<Record<number, boolean>>(() =>
+    defaultExpandedMonth !== null ? { [defaultExpandedMonth]: true } : {},
+  );
 
   const favouriteSet = useMemo(() => new Set(favouriteSaintIds), [favouriteSaintIds]);
   const patronageTags = useMemo(() => {
@@ -86,15 +223,39 @@ export function SaintsLibraryClient({
   const deferredQuery = useDeferredValue(query);
   const indexedSaints = useMemo(() => buildSaintSearchIndex(saints), [saints]);
 
-  const filteredSaints = useMemo(
-    () =>
-      filterIndexedSaints(indexedSaints, {
-        query: deferredQuery,
-        month: selectedMonth,
-        patronage: selectedPatronage,
-      }),
-    [indexedSaints, deferredQuery, selectedMonth, selectedPatronage],
+  const isSearching = deferredQuery.trim().length > 0;
+  const hasSearchOrDrawerFilter = Boolean(
+    isSearching || selectedMonth !== null || selectedPatronage !== null,
   );
+  const hasActiveFilters = Boolean(
+    query.trim() ||
+      selectedMonth !== null ||
+      selectedPatronage !== null ||
+      (browseMode === 'az' && selectedLetter !== null),
+  );
+
+  const filteredWithoutLetter = useMemo(() => {
+    const base = filterIndexedSaints(indexedSaints, {
+      query: deferredQuery,
+      month: selectedMonth,
+      patronage: selectedPatronage,
+    });
+    return sortSaintsForBrowseMode(base, browseMode, activeDate);
+  }, [indexedSaints, deferredQuery, selectedMonth, selectedPatronage, browseMode, activeDate]);
+
+  const availableLetters = useMemo(
+    () => deriveInitialLetters(filteredWithoutLetter),
+    [filteredWithoutLetter],
+  );
+
+  const filteredSaints = useMemo(() => {
+    if (browseMode === 'az' && selectedLetter !== null) {
+      return filteredWithoutLetter.filter(
+        (saint) => getSaintInitialLetter(saint.name) === selectedLetter,
+      );
+    }
+    return filteredWithoutLetter;
+  }, [filteredWithoutLetter, browseMode, selectedLetter]);
 
   const visibleSaints = useMemo(
     () => filteredSaints.slice(0, visibleCount),
@@ -102,15 +263,58 @@ export function SaintsLibraryClient({
   );
   const hasMoreSaints = visibleSaints.length < filteredSaints.length;
 
-  const hasActiveFilters = Boolean(query.trim() || selectedMonth !== null || selectedPatronage !== null);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams();
+    if (browseMode !== 'month') {
+      params.set('view', browseMode);
+    }
+    if (selectedMonth !== null) {
+      params.set('month', String(selectedMonth));
+    }
+    if (selectedPatronage !== null) {
+      params.set('patronage', selectedPatronage);
+    }
+    if (browseMode === 'az' && selectedLetter !== null) {
+      params.set('letter', selectedLetter);
+    }
+    const cleanQuery = deferredQuery.trim();
+    if (cleanQuery) {
+      params.set('q', cleanQuery);
+    }
+    const searchString = params.toString();
+    const nextUrl = `${window.location.pathname}${searchString ? `?${searchString}` : ''}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [browseMode, selectedMonth, selectedPatronage, selectedLetter, deferredQuery]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleScroll = () => {
+      setShowBackToTop(window.scrollY > BACK_TO_TOP_SCROLL_Y);
+    };
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  function handleBrowseModeChange(nextMode: SaintsBrowseMode) {
+    setBrowseMode(nextMode);
+    setVisibleCount(SAINTS_PAGE_SIZE);
+    if (nextMode !== 'az') {
+      setSelectedLetter(null);
+    }
+  }
 
   function handleQueryChange(nextQuery: string) {
     setQuery(nextQuery);
     setVisibleCount(SAINTS_PAGE_SIZE);
   }
 
-  function handleMonthChange(nextMonth: number | null) {
-    setSelectedMonth(nextMonth);
+  function handleMonthFilterClear() {
+    setSelectedMonth(null);
     setVisibleCount(SAINTS_PAGE_SIZE);
   }
 
@@ -119,15 +323,43 @@ export function SaintsLibraryClient({
     setVisibleCount(SAINTS_PAGE_SIZE);
   }
 
+  function handleLetterChange(nextLetter: string | null) {
+    setSelectedLetter(nextLetter);
+    setVisibleCount(SAINTS_PAGE_SIZE);
+  }
+
+  function toggleMonthExpanded(month: number) {
+    setExpandedMonths((prev) => ({
+      ...prev,
+      [month]: !prev[month],
+    }));
+  }
+
   function clearAllFilters() {
     setQuery('');
     setSelectedMonth(null);
     setSelectedPatronage(null);
+    setSelectedLetter(null);
     setVisibleCount(SAINTS_PAGE_SIZE);
   }
 
+  function handleBackToTop() {
+    if (typeof window === 'undefined') return;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+  }
+
+  const showGroupedByMonth = browseMode === 'month' && !hasSearchOrDrawerFilter;
+  const activeMonthLabel =
+    selectedMonth !== null ? (FULL_MONTH_NAMES[selectedMonth - 1] ?? `Month ${selectedMonth}`) : null;
+  const showActiveFilterChips = Boolean(
+    selectedMonth !== null ||
+      selectedPatronage !== null ||
+      (browseMode === 'az' && selectedLetter !== null),
+  );
+
   return (
-    <main className="px-5 pt-5 pb-[calc(var(--tabbar-h)+32px+var(--safe-bottom))] space-y-5">
+    <main className="px-5 pt-5 pb-[calc(var(--tabbar-h)+80px+var(--safe-bottom))] space-y-4">
       <header className="flex items-start justify-between gap-3">
         <div className="space-y-1">
           <p className="eyebrow">Explore</p>
@@ -149,7 +381,11 @@ export function SaintsLibraryClient({
         />
       </header>
 
-      <section className="space-y-3" aria-label="Search and filter saints">
+      <section
+        className="sticky top-0 z-20 -mx-5 space-y-2.5 border-b px-5 pt-2 pb-3"
+        style={{ background: 'var(--bg)', borderColor: 'var(--line)' }}
+        aria-label="Search and filter saints"
+      >
         <div className="relative flex items-center">
           <svg
             viewBox="0 0 24 24"
@@ -204,48 +440,95 @@ export function SaintsLibraryClient({
           ) : null}
         </div>
 
-        <div
-          className="flex gap-2 overflow-x-auto pb-1"
-          role="group"
-          aria-label="Filter by feast month"
-        >
-          {MONTH_OPTIONS.map((option) => {
-            const active = selectedMonth === option.value;
-            return (
-              <button
-                key={option.label}
-                type="button"
-                aria-pressed={active}
-                onClick={() => handleMonthChange(option.value)}
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full border px-4 text-xs font-semibold transition active:scale-[0.98]"
-                style={
-                  active
-                    ? {
-                        background: 'var(--action)',
-                        borderColor: 'var(--action)',
-                        color: 'var(--action-ink)',
-                      }
-                    : {
-                        background: 'var(--surface)',
-                        borderColor: 'var(--line)',
-                        color: 'var(--ink-soft)',
-                      }
-                }
-              >
-                {option.label}
-              </button>
-            );
-          })}
+        <div className="flex items-center gap-2">
+          <div
+            role="group"
+            aria-label="Browse saints order"
+            className="grid min-w-0 flex-1 grid-cols-3 gap-1 rounded-2xl p-1"
+            style={{ background: 'var(--surface-2)' }}
+          >
+            {BROWSE_MODE_OPTIONS.map((option) => {
+              const active = browseMode === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleBrowseModeChange(option.id)}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl px-1.5 text-[11px] font-semibold transition active:scale-[0.98] sm:px-2 sm:text-xs"
+                  style={
+                    active
+                      ? {
+                          background: 'var(--action)',
+                          color: 'var(--action-ink)',
+                        }
+                      : {
+                          color: 'var(--muted)',
+                        }
+                  }
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {patronageTags.length > 0 ? (
+            <button
+              type="button"
+              aria-expanded={patronageDrawerOpen}
+              onClick={() => setPatronageDrawerOpen((prev) => !prev)}
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-2xl border px-3 text-xs font-semibold transition active:scale-[0.98]"
+              style={
+                selectedPatronage !== null || patronageDrawerOpen
+                  ? {
+                      background: 'var(--surface)',
+                      borderColor: 'var(--action-outline)',
+                      color: 'var(--action-outline)',
+                    }
+                  : {
+                      background: 'var(--surface)',
+                      borderColor: 'var(--line)',
+                      color: 'var(--ink-soft)',
+                    }
+              }
+            >
+              <span>Patronage</span>
+              {selectedPatronage !== null ? (
+                <span
+                  className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[11px] font-bold"
+                  style={{
+                    background: 'var(--action)',
+                    color: 'var(--action-ink)',
+                  }}
+                >
+                  1
+                </span>
+              ) : (
+                <svg
+                  viewBox="0 0 24 24"
+                  className={`h-3.5 w-3.5 transition-transform ${patronageDrawerOpen ? 'rotate-180' : ''}`}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              )}
+            </button>
+          ) : null}
         </div>
 
-        {patronageTags.length > 0 ? (
-          <div className="space-y-2">
+        {patronageDrawerOpen && patronageTags.length > 0 ? (
+          <div
+            className="max-h-[200px] space-y-2 overflow-y-auto overscroll-contain rounded-2xl border p-3"
+            style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+          >
             <div
-              className={
-                showAllPatronages
-                  ? 'flex flex-wrap gap-2 pb-1'
-                  : 'flex gap-2 overflow-x-auto pb-1'
-              }
+              className="flex flex-wrap gap-2"
               role="group"
               aria-label="Filter by patronage"
             >
@@ -262,7 +545,7 @@ export function SaintsLibraryClient({
                         color: 'var(--action-ink)',
                       }
                     : {
-                        background: 'var(--surface)',
+                        background: 'var(--surface-2)',
                         borderColor: 'var(--line)',
                         color: 'var(--ink-soft)',
                       }
@@ -288,7 +571,7 @@ export function SaintsLibraryClient({
                             color: 'var(--action-ink)',
                           }
                         : {
-                            background: 'var(--surface)',
+                            background: 'var(--surface-2)',
                             borderColor: 'var(--line)',
                             color: 'var(--ink-soft)',
                           }
@@ -306,7 +589,7 @@ export function SaintsLibraryClient({
                   onClick={() => setShowAllPatronages((prev) => !prev)}
                   className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full border px-3.5 text-xs font-semibold transition active:scale-[0.98]"
                   style={{
-                    background: 'var(--surface-2)',
+                    background: 'var(--bg)',
                     borderColor: 'var(--line)',
                     color: 'var(--action-outline)',
                   }}
@@ -317,107 +600,260 @@ export function SaintsLibraryClient({
             </div>
           </div>
         ) : null}
+
+        {browseMode === 'az' && availableLetters.length > 0 ? (
+          <div
+            className="flex gap-1.5 overflow-x-auto pb-0.5"
+            role="group"
+            aria-label="Filter by letter"
+          >
+            <button
+              type="button"
+              aria-pressed={selectedLetter === null}
+              onClick={() => handleLetterChange(null)}
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border px-3 text-xs font-semibold transition active:scale-[0.98]"
+              style={
+                selectedLetter === null
+                  ? {
+                      background: 'var(--action)',
+                      borderColor: 'var(--action)',
+                      color: 'var(--action-ink)',
+                    }
+                  : {
+                      background: 'var(--surface)',
+                      borderColor: 'var(--line)',
+                      color: 'var(--ink-soft)',
+                    }
+              }
+            >
+              All
+            </button>
+            {availableLetters.map((letter) => {
+              const active = selectedLetter === letter;
+              return (
+                <button
+                  key={letter}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleLetterChange(active ? null : letter)}
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border px-2 text-xs font-semibold transition active:scale-[0.98]"
+                  style={
+                    active
+                      ? {
+                          background: 'var(--action)',
+                          borderColor: 'var(--action)',
+                          color: 'var(--action-ink)',
+                        }
+                      : {
+                          background: 'var(--surface)',
+                          borderColor: 'var(--line)',
+                          color: 'var(--ink-soft)',
+                        }
+                  }
+                >
+                  {letter}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
+        {showActiveFilterChips ? (
+          <div className="flex flex-wrap items-center gap-2" aria-label="Active filters">
+            {activeMonthLabel ? (
+              <button
+                type="button"
+                onClick={handleMonthFilterClear}
+                aria-label={`Remove month filter ${activeMonthLabel}`}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition active:scale-[0.98]"
+                style={{
+                  background: 'var(--gold-soft)',
+                  borderColor: 'var(--gold-ui)',
+                  color: 'var(--gold-ink)',
+                }}
+              >
+                <span>{activeMonthLabel}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+            ) : null}
+
+            {selectedPatronage ? (
+              <button
+                type="button"
+                onClick={() => handlePatronageChange(null)}
+                aria-label={`Remove patronage filter ${selectedPatronage}`}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition active:scale-[0.98]"
+                style={{
+                  background: 'var(--gold-soft)',
+                  borderColor: 'var(--gold-ui)',
+                  color: 'var(--gold-ink)',
+                }}
+              >
+                <span>{selectedPatronage}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+            ) : null}
+
+            {browseMode === 'az' && selectedLetter ? (
+              <button
+                type="button"
+                onClick={() => handleLetterChange(null)}
+                aria-label={`Remove letter filter ${selectedLetter}`}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition active:scale-[0.98]"
+                style={{
+                  background: 'var(--gold-soft)',
+                  borderColor: 'var(--gold-ui)',
+                  color: 'var(--gold-ink)',
+                }}
+              >
+                <span>Letter {selectedLetter}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="inline-flex min-h-[44px] items-center rounded-full px-3 text-xs font-semibold underline-offset-2 hover:underline"
+              style={{ color: 'var(--action-outline)' }}
+            >
+              Clear all
+            </button>
+          </div>
+        ) : null}
       </section>
 
-      {filteredSaints.length > 0 ? (
-        <section aria-label="Saints catalog" className="space-y-4">
-          <ul className="space-y-3">
-            {visibleSaints.map((saint) => {
-              const isSaved = favouriteSet.has(saint.id);
-              const daysUntil = daysUntilFeast(
-                { month: saint.feast_month, day: saint.feast_day },
-                activeDate,
-              );
-              const feastLabel = formatFeastLabel(saint.feast_month, saint.feast_day);
-              const teaserText = saint.subtitle?.trim() || getSaintTeaser(saint.teaser, '', 110);
+      {saints.length === 0 ? (
+        <section className="card-surface p-6 text-center space-y-3" aria-label="No saints found">
+          <p className="eyebrow">No matching saints</p>
+          <h2 className="font-serif-display text-xl font-medium" style={{ color: 'var(--ink)' }}>
+            The library is being prepared
+          </h2>
+          <p className="text-sm leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+            Published saints will appear here once they are ready.
+          </p>
+        </section>
+      ) : showGroupedByMonth ? (
+        <section aria-label="Saints catalog" className="space-y-3">
+          {monthGroups.map((group) => {
+            const isExpanded = Boolean(expandedMonths[group.month]);
+            const isShowingAll = Boolean(showAllInMonth[group.month]);
+            const displayedSaints = isShowingAll
+              ? group.saints
+              : group.saints.slice(0, MONTH_SECTION_INITIAL_LIMIT);
+            const hasMoreInMonth = group.saints.length > MONTH_SECTION_INITIAL_LIMIT && !isShowingAll;
+            const isCurrentMonth = group.month === activeDate.month;
 
-              return (
-                <li key={saint.id}>
-                  <Link
-                    href={`/saints/${saint.slug}`}
-                    prefetch={false}
-                    className="card-surface flex min-h-[84px] items-center gap-3.5 p-3.5 transition active:scale-[0.99]"
-                  >
-                    <SaintPortrait
-                      name={saint.name}
-                      portraitPath={saint.portrait_path}
-                      portraitAlt=""
-                      portraitPosX={saint.portrait_pos_x}
-                      portraitPosY={saint.portrait_pos_y}
-                      tintPrimary={saint.tint_primary}
-                      tintSecondary={saint.tint_secondary}
-                      size="thumb"
-                      portraitHasThumb={saint.portrait_has_thumb === true}
-                      className="h-16 w-16 shrink-0 rounded-2xl"
-                      monogramClassName="text-2xl"
-                    />
+            return (
+              <div key={group.month} className="space-y-2.5">
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  onClick={() => toggleMonthExpanded(group.month)}
+                  className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition active:scale-[0.99]"
+                  style={{
+                    background: 'var(--surface)',
+                    borderColor: 'var(--line)',
+                  }}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="font-serif-display text-xl font-medium leading-tight"
+                      style={{ color: 'var(--ink)' }}
+                    >
+                      {group.label}
+                    </span>
+                    {isCurrentMonth ? (
+                      <span
+                        className="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold tracking-wide"
+                        style={{
+                          background: 'var(--gold-soft)',
+                          color: 'var(--gold-ink)',
+                        }}
+                      >
+                        This month
+                      </span>
+                    ) : null}
+                  </div>
 
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <h2
-                            className="font-serif-display truncate text-lg font-semibold leading-snug"
-                            style={{ color: 'var(--ink)' }}
-                          >
-                            {saint.name}
-                          </h2>
-                          {isSaved ? (
-                            <svg
-                              viewBox="0 0 24 24"
-                              className="h-4 w-4 shrink-0"
-                              fill="currentColor"
-                              role="img"
-                              aria-label="In your favourites"
-                              style={{ color: 'var(--gold-ui)' }}
-                            >
-                              <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" />
-                            </svg>
-                          ) : null}
-                        </div>
-
-                        {daysUntil === 0 ? (
-                          <span
-                            className="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold tracking-wide"
-                            style={{
-                              background: 'var(--gold-soft)',
-                              color: 'var(--gold-ink)',
-                            }}
-                          >
-                            Today
-                          </span>
-                        ) : null}
-                      </div>
-
-                      {teaserText ? (
-                        <p className="line-clamp-1 text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                          {teaserText}
-                        </p>
-                      ) : null}
-
-                      <p className="truncate text-xs" style={{ color: 'var(--muted)' }}>
-                        {daysUntil === 0
-                          ? `${feastLabel} · Feast day today`
-                          : `${feastLabel} · ${formatCountdownLabel(daysUntil)}`}
-                      </p>
-                    </div>
-
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+                      {group.saints.length} {group.saints.length === 1 ? 'saint' : 'saints'}
+                    </span>
                     <svg
                       viewBox="0 0 24 24"
-                      className="h-5 w-5 shrink-0"
+                      className={`h-4 w-4 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
                       fill="none"
                       stroke="currentColor"
-                      strokeWidth={1.9}
+                      strokeWidth={2}
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       style={{ color: 'var(--muted)' }}
                       aria-hidden="true"
                     >
-                      <path d="M9 5l7 7-7 7" />
+                      <path d="m6 9 6 6 6-6" />
                     </svg>
-                  </Link>
-                </li>
-              );
-            })}
+                  </div>
+                </button>
+
+                {isExpanded ? (
+                  <div className="space-y-2.5">
+                    <ul className="space-y-2.5">
+                      {displayedSaints.map((saint) => (
+                        <SaintListCard
+                          key={saint.id}
+                          saint={saint}
+                          isSaved={favouriteSet.has(saint.id)}
+                          activeDate={activeDate}
+                        />
+                      ))}
+                    </ul>
+
+                    {hasMoreInMonth ? (
+                      <div className="flex justify-center pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowAllInMonth((prev) => ({ ...prev, [group.month]: true }))
+                          }
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-full border px-5 text-xs font-semibold transition active:scale-[0.98]"
+                          style={{
+                            background: 'var(--surface)',
+                            borderColor: 'var(--action-outline)',
+                            color: 'var(--action-outline)',
+                          }}
+                        >
+                          Show all {group.saints.length} in {group.label}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </section>
+      ) : filteredSaints.length > 0 ? (
+        <section aria-label="Saints catalog" className="space-y-3">
+          {hasSearchOrDrawerFilter ? (
+            <p className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+              {hasMoreSaints
+                ? `Showing ${visibleSaints.length} of ${filteredSaints.length} matching saints`
+                : `${filteredSaints.length} ${
+                    filteredSaints.length === 1 ? 'matching saint' : 'matching saints'
+                  }`}
+            </p>
+          ) : null}
+
+          <ul className="space-y-2.5">
+            {visibleSaints.map((saint) => (
+              <SaintListCard
+                key={saint.id}
+                saint={saint}
+                isSaved={favouriteSet.has(saint.id)}
+                activeDate={activeDate}
+              />
+            ))}
           </ul>
 
           {hasMoreSaints ? (
@@ -444,12 +880,10 @@ export function SaintsLibraryClient({
         <section className="card-surface p-6 text-center space-y-3" aria-label="No saints found">
           <p className="eyebrow">No matching saints</p>
           <h2 className="font-serif-display text-xl font-medium" style={{ color: 'var(--ink)' }}>
-            {saints.length === 0 ? 'The library is being prepared' : 'Nothing matched those filters'}
+            Nothing matched those filters
           </h2>
           <p className="text-sm leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-            {saints.length === 0
-              ? 'Published saints will appear here once they are ready.'
-              : 'Try another name, feast date, month, or patronage.'}
+            Try another name, feast date, month, or patronage.
           </p>
           {hasActiveFilters ? (
             <button
@@ -466,6 +900,25 @@ export function SaintsLibraryClient({
           ) : null}
         </section>
       )}
+
+      {showBackToTop ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--tabbar-h)+16px+var(--safe-bottom))] z-30 mx-auto flex max-w-[480px] justify-end px-4">
+          <button
+            type="button"
+            onClick={handleBackToTop}
+            aria-label="Back to top"
+            className="pointer-events-auto inline-flex min-h-[44px] items-center gap-1 rounded-full border px-4 text-xs font-semibold shadow-md transition active:scale-[0.98]"
+            style={{
+              background: 'var(--surface)',
+              borderColor: 'var(--line)',
+              color: 'var(--action-outline)',
+            }}
+          >
+            <span aria-hidden="true">↑</span>
+            <span>Top</span>
+          </button>
+        </div>
+      ) : null}
     </main>
   );
 }

@@ -1,10 +1,18 @@
 import '@testing-library/jest-dom/vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrayerReader } from '@/components/reader/PrayerReader';
 import { PrayersHubClient } from '@/components/reader/PrayersHubClient';
 import { getReaderStepStorageKey } from '@/lib/offline/purge';
+import {
+  buildSaintPrayerGroupSearchIndex,
+  classifySaintPrayerKind,
+  filterDailyPrayers,
+  filterIndexedSaintPrayerGroupsByKind,
+  filterNovenas,
+  sortSaintPrayerGroupsForHub,
+} from '@/lib/saints/catalog-helpers';
 import {
   buildPrayerOgMetadata,
   groupAndFilterSaintPrayers,
@@ -364,22 +372,38 @@ describe('PrayerReader', () => {
 describe('PrayersHubClient & prayer helpers', () => {
   afterEach(() => {
     cleanup();
+    window.history.replaceState(null, '', '/');
   });
 
-  it('switches cleanly across Daily, Novenas (Active Novenas first + --gold-ui bars), and Saint Prayers', () => {
+  it('switches cleanly across Daily, Novenas (Active Novenas first + --gold-ui bars only when started), and Saint Prayers', () => {
     const data = createPrayersHubFixture(2);
-    render(<PrayersHubClient data={data} />);
+    render(<PrayersHubClient data={data} activeTimeBucket="morning" />);
 
-    // Default tab: Daily, omitting empty Evening Prayers cleanly
+    // Default tab: Daily, omitting empty Evening Prayers cleanly & hiding redundant Traditional eyebrow
     expect(screen.getByRole('tab', { name: 'Daily' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('heading', { name: 'Morning Prayers' })).toBeInTheDocument();
+    expect(screen.getByText('For this morning')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Evening Prayers' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Catholic Devotions' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Common Prayers' })).toBeInTheDocument();
+    expect(screen.queryByText('Traditional')).not.toBeInTheDocument();
+    expect(screen.getByText(/Traditional Marian Devotion/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Morning Offering/i })).toHaveAttribute(
       'href',
       '/prayers/morning-offering',
     );
+
+    // Category pill & search inside Daily
+    const catGroup = screen.getByRole('group', { name: 'Filter daily prayers by category' });
+    fireEvent.click(within(catGroup).getByRole('button', { name: 'Devotions' }));
+    expect(screen.getByRole('link', { name: /The Angelus/i })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Morning Offering/i })).not.toBeInTheDocument();
+    fireEvent.click(within(catGroup).getByRole('button', { name: 'All' }));
+
+    fireEvent.change(screen.getByLabelText('Search daily prayers'), { target: { value: 'angelus' } });
+    expect(screen.getByRole('link', { name: /The Angelus/i })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Our Father/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
 
     // Switch to Novenas
     fireEvent.click(screen.getByRole('tab', { name: 'Novenas' }));
@@ -392,12 +416,15 @@ describe('PrayersHubClient & prayer helpers', () => {
       '/saints/joseph/novena',
     );
 
+    // Progress bars render on started novenas (Active Joseph + catalog Joseph = 2, Sacred Heart = 1),
+    // and NOT on unstarted Rose Novena (0 of 9)
     const progressBars = screen.getAllByRole('img', { name: '2 of 9 days prayed' });
     expect(progressBars.length).toBeGreaterThanOrEqual(2);
     const activeBars = Array.from(progressBars[0].children) as HTMLElement[];
     expect(activeBars).toHaveLength(9);
     expect(activeBars[0].style.background).toBe('var(--gold-ui)');
     expect(activeBars[2].style.background).toBe('var(--surface-2)');
+    expect(screen.queryByRole('img', { name: '0 of 9 days prayed' })).not.toBeInTheDocument();
 
     expect(screen.getByRole('heading', { name: 'General Devotion Novenas' })).toBeInTheDocument();
     expect(
@@ -406,6 +433,12 @@ describe('PrayersHubClient & prayer helpers', () => {
 
     expect(screen.getByRole('heading', { name: 'Saint Novenas' })).toBeInTheDocument();
     expect(screen.getByText('Rose Novena of Saint Thérèse')).toBeInTheDocument();
+
+    // Novena search hides unrelated items
+    fireEvent.change(screen.getByLabelText('Search novenas'), { target: { value: 'rose' } });
+    expect(screen.getByText('Rose Novena of Saint Thérèse')).toBeInTheDocument();
+    expect(screen.queryByText('Novena to the Sacred Heart of Jesus')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
 
     // Switch to Saint Prayers
     fireEvent.click(screen.getByRole('tab', { name: 'Saint Prayers' }));
@@ -443,6 +476,95 @@ describe('PrayersHubClient & prayer helpers', () => {
     expect(screen.getByRole('button', { name: /Saint Joseph/i })).toBeInTheDocument();
   });
 
+  it('paginates Saint Novenas at 12 and Saint Prayer groups at 15, ordering Today first then honorific-free A-Z', () => {
+    const base = createPrayersHubFixture(18);
+    base.saintPrayerGroups.push({
+      saint: {
+        id: 's-agnes',
+        slug: 'agnes',
+        name: 'Saint Agnes',
+        feast_month: 1,
+        feast_day: 21,
+        portrait_path: null,
+        portrait_alt: 'Agnes',
+        portrait_pos_x: 50,
+        portrait_pos_y: 20,
+        tint_primary: '#0a2a59',
+        tint_secondary: '#1c4478',
+      },
+      isSaintOfTheDay: false,
+      prayers: [
+        {
+          id: 'sp-agnes-collect',
+          saint_id: 's-agnes',
+          slug: 'collect',
+          title: 'Collect for Saint Agnes',
+          kind: 'Traditional · Roman Missal',
+          note: null,
+          sort_order: 0,
+        },
+        {
+          id: 'sp-agnes-intercession',
+          saint_id: 's-agnes',
+          slug: 'purity',
+          title: 'Prayer for Purity',
+          kind: 'Prayer',
+          note: null,
+          sort_order: 1,
+        },
+      ],
+    });
+    base.saintNovenas = Array.from({ length: 15 }, (_, idx) => ({
+      id: `sn-${idx + 1}`,
+      saintId: `s-${idx + 1}`,
+      title: `Novena ${idx + 1}`,
+      whenPrayed: 'Any nine days',
+      saint: {
+        id: `s-${idx + 1}`,
+        slug: `saint-${idx + 1}`,
+        name: `Saint Novena ${String(idx + 1).padStart(2, '0')}`,
+        feast_month: 1,
+        feast_day: idx + 1,
+        portrait_path: null,
+        portrait_alt: 'Portrait',
+        portrait_pos_x: 50,
+        portrait_pos_y: 20,
+        tint_primary: '#0a2a59',
+        tint_secondary: '#1c4478',
+      },
+      isSaintOfTheDay: idx === 0,
+      completedDays: Array(9).fill(false),
+      completedCount: 0,
+      nextDay: 1,
+      hasIntention: false,
+    }));
+
+    render(<PrayersHubClient data={base} initialTab="novenas" />);
+    const saintNovenasRegion = screen.getByRole('region', { name: 'Saint Novenas' });
+    expect(within(saintNovenasRegion).getAllByRole('listitem')).toHaveLength(12);
+    expect(screen.getByText('Showing 12 of 15 saint novenas')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more novenas' }));
+    expect(within(saintNovenasRegion).getAllByRole('listitem')).toHaveLength(15);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Saint Prayers' }));
+    const saintPanel = screen.getByRole('tabpanel', { name: 'Saint Prayers' });
+    expect(within(saintPanel).getAllByRole('listitem')).toHaveLength(15);
+    expect(screen.getByText('Showing 15 of 19 saints')).toBeInTheDocument();
+
+    // Order: Saint Joseph (Today) first, then Saint Agnes (A) before Saint Companion 3 (C)
+    const buttons = within(saintPanel)
+      .getAllByRole('button')
+      .filter((btn) => btn.hasAttribute('aria-expanded'));
+    expect(buttons[0]).toHaveTextContent('Saint Joseph');
+    expect(buttons[1]).toHaveTextContent('Saint Agnes');
+
+    // Type filter pills filter down to Roman Missal collects and auto-expand matches
+    const typeGroup = screen.getByRole('group', { name: 'Filter saint prayers by type' });
+    fireEvent.click(within(typeGroup).getByRole('button', { name: 'Roman Missal' }));
+    expect(screen.getByRole('link', { name: /Collect for Saint Agnes/i })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Prayer for Purity/i })).not.toBeInTheDocument();
+  });
+
   it('defaults saint prayer groups collapsed when > 8 groups exist and auto-expands on search', () => {
     const largeHub = createPrayersHubFixture(10);
     render(<PrayersHubClient data={largeHub} initialTab="saints" />);
@@ -461,7 +583,7 @@ describe('PrayersHubClient & prayer helpers', () => {
     expect(screen.queryByRole('link', { name: /Memorare to Saint Joseph/i })).not.toBeInTheDocument();
   });
 
-  it('groupAndFilterSaintPrayers performs diacritic-insensitive search across saint, title, kind, and note', () => {
+  it('groupAndFilterSaintPrayers and new Prayers hub helpers work cleanly', () => {
     const groups = createSaintPrayerGroupsFixture(2);
     expect(groupAndFilterSaintPrayers(groups, 'therese').map((g) => g.saint.slug)).toEqual([
       'therese',
@@ -472,6 +594,48 @@ describe('PrayersHubClient & prayer helpers', () => {
     expect(groupAndFilterSaintPrayers(groups, 'rosary')[0].prayers.map((p) => p.slug)).toEqual([
       'to-you-o-blessed-joseph',
     ]);
+
+    expect(classifySaintPrayerKind('Traditional · Roman Missal')).toBe('missal');
+    expect(classifySaintPrayerKind('Written by Saint Thomas Aquinas')).toBe('written');
+    expect(classifySaintPrayerKind('Traditional · Pope Leo XIII')).toBe('written');
+    expect(classifySaintPrayerKind('Prayer')).toBe('intercession');
+
+    expect(
+      filterDailyPrayers(createPrayersHubFixture().dailyPrayers, { category: 'devotion' }).map(
+        (p) => p.slug,
+      ),
+    ).toEqual(['the-angelus']);
+    expect(
+      filterNovenas(createPrayersHubFixture().saintNovenas, 'therese').map((n) => n.id),
+    ).toEqual(['sn-therese']);
+
+    const flipped = [groups[1], groups[0]];
+    expect(sortSaintPrayerGroupsForHub(flipped).map((g) => g.saint.slug)).toEqual([
+      'joseph',
+      'therese',
+    ]);
+
+    const indexed = buildSaintPrayerGroupSearchIndex([
+      {
+        saint: { name: 'Saint Test' },
+        prayers: [
+          { title: 'Collect', kind: 'Traditional · Roman Missal', note: null },
+          { title: 'Own Prayer', kind: 'Written by Saint Test', note: null },
+          { title: 'Intercession', kind: 'Prayer', note: null },
+        ],
+      },
+    ]);
+    expect(
+      filterIndexedSaintPrayerGroupsByKind(indexed, '', 'missal')[0].prayers.map((p) => p.title),
+    ).toEqual(['Collect']);
+    expect(
+      filterIndexedSaintPrayerGroupsByKind(indexed, '', 'intercession')[0].prayers.map(
+        (p) => p.title,
+      ),
+    ).toEqual(['Intercession']);
+    expect(
+      filterIndexedSaintPrayerGroupsByKind(indexed, '', 'written')[0].prayers.map((p) => p.title),
+    ).toEqual(['Own Prayer']);
   });
 });
 
